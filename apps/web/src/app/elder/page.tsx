@@ -53,23 +53,27 @@ export default function ElderPage() {
   const elderItems = feed.filter((item) => item.speaker === "elder" && item.transcript);
   const totalCharacters = elderItems.reduce((sum, item) => sum + (item.transcript?.length ?? 0), 0);
   const depthStage = totalCharacters > 2400 ? 2 : totalCharacters > 900 ? 1 : 0;
-  const bottleFill = Math.min(0.88, Math.max(0.14, totalCharacters / 3200));
+  const bottleFill = Math.min(0.9, Math.max(0.16, totalCharacters / 3200));
   const bottlePercent = Math.round(bottleFill * 100);
+
   const depthScale = [
     {
-      label: "丰富层",
-      description: "沉淀出可以传下去的人生箴言与技艺逻辑。",
-      stage: 2,
+      label: "基础层",
+      description: "先说清人物、地点与发生了什么。",
+      stage: 0,
+      color: "bg-emerald-500",
     },
     {
       label: "核心层",
       description: "逐步进入经验、情绪与判断方式。",
       stage: 1,
+      color: "bg-amber-500",
     },
     {
-      label: "基础层",
-      description: "先说清人物、地点与发生了什么。",
-      stage: 0,
+      label: "丰厚层",
+      description: "沉淀出可以传下去的人生箴言与技艺逻辑。",
+      stage: 2,
+      color: "bg-rose-500",
     },
   ];
 
@@ -231,67 +235,154 @@ export default function ElderPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[var(--warm-bg)] px-6 py-8 text-[var(--ink)] md:px-10 md:py-10">
-      <main className="mx-auto grid min-h-[calc(100vh-4rem)] max-w-[1640px] grid-cols-12 gap-x-8 gap-y-14">
-        <section className="col-span-12 grid grid-cols-12 gap-8 border-b border-neutral-300 pb-10">
-          <div className="col-span-12 md:col-span-7">
-            <div className="flex items-center gap-3">
-              <span className="h-2 w-2 rounded-full bg-black/80" />
-              <p className="font-data text-xs tracking-[0.28em] text-black/54">海马体方舟 · 口述会话</p>
-            </div>
-            <h1 className="cjk-display mt-5 text-[3.8rem] font-black md:text-[5.4rem]">海马体方舟</h1>
+    <div className="min-h-screen bg-[var(--warm-bg)] px-4 py-4 text-[var(--ink)] md:px-8 md:py-8">
+      <main className="mx-auto grid min-h-[calc(100vh-2rem)] max-w-[1680px] grid-cols-12 gap-5 md:gap-6">
+        <section className="col-span-12 rounded-[2rem] bg-[#f8f0dc] p-6 md:p-8 lg:col-span-7">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="h-3 w-3 rounded-full bg-emerald-600" />
+            <p className="font-data text-sm tracking-[0.22em] text-black/65">HIPPOARK VOICE SESSION</p>
           </div>
 
-          <div className="col-span-12 md:col-span-5 md:border-l md:border-neutral-300 md:pl-8">
-            <p className="font-data text-xs tracking-[0.28em] text-black/44">系统状态</p>
-            <p className="mt-5 text-sm leading-7 text-black/68">
-              当前受试者：{activeSubject ? `${activeSubject.code} · ${activeSubject.display_name}` : "等待研究端激活"}
-            </p>
-            <p className="mt-2 text-sm leading-7 text-black/68">{statusMessage}</p>
-            <p className="mt-2 text-sm leading-7 text-black/52">
-              已沉淀文本 {totalCharacters} 字，系统会根据叙事深度缓慢更新右侧的可视化进度。
-            </p>
+          <h1 className="cjk-display mt-6 text-[3.6rem] font-black md:text-[5rem]">海马体方舟</h1>
+
+          <div className="mt-8 rounded-[1.8rem] bg-white/70 p-6">
+            <p className="font-data text-sm tracking-[0.2em] text-black/55">当前提示</p>
+            <div className="cjk-display mt-4 text-[2.25rem] font-black leading-[1.36] text-black md:text-[3.3rem]">
+              {latestPrompt?.transcript ?? "您想从哪一段回忆开始都可以，我会在这里陪您慢慢听。"}
+            </div>
+          </div>
+
+          <div className="mt-8 rounded-[1.8rem] bg-[#161616] px-5 py-6">
+            <div className="flex h-24 items-end gap-2 overflow-hidden">
+              {Array.from({ length: 28 }).map((_, index) => (
+                <span
+                  key={index}
+                  className={`w-2 origin-bottom rounded-full bg-[#f7f1e7] ${
+                    recorderState === "recording" ? "" : "opacity-35"
+                  }`}
+                  style={{
+                    height: `${18 + ((index * 17) % 66)}px`,
+                    animation:
+                      recorderState === "recording"
+                        ? `waveform-rise ${0.72 + (index % 5) * 0.14}s ease-in-out infinite`
+                        : "none",
+                    animationDelay: `${index * 0.03}s`,
+                  }}
+                />
+              ))}
+            </div>
           </div>
         </section>
 
-        <section className="col-span-12 md:col-span-5 lg:col-span-6">
-          <p className="font-data text-xs tracking-[0.28em] text-black/44">当前提问</p>
-          <div className="cjk-display mt-8 max-w-4xl text-[2.3rem] font-black text-black/88 md:text-[3.85rem]">
-            {latestPrompt?.transcript ?? "您想从哪一段回忆开始都可以，我会在这里陪您慢慢听。"}
-          </div>
+        <section className="col-span-12 rounded-[2rem] bg-[#d9ecff] p-6 md:p-8 lg:col-span-5">
+          <p className="font-data text-sm tracking-[0.22em] text-black/65">系统状态</p>
+          <p className="mt-5 text-lg leading-8 text-black/78">
+            当前受试者：{activeSubject ? `${activeSubject.code} · ${activeSubject.display_name}` : "等待研究端激活"}
+          </p>
+          <p className="mt-3 text-lg leading-8 text-black/78">{statusMessage}</p>
+          <p className="mt-3 text-base leading-8 text-black/56">
+            已沉淀文本 {totalCharacters} 字，系统会根据叙事深度缓慢更新右侧可视化进度。
+          </p>
 
-          <div className="mt-16 flex h-24 items-end gap-2 overflow-hidden">
-            {Array.from({ length: 24 }).map((_, index) => (
-              <span
-                key={index}
-                className={`w-1 origin-bottom bg-black/80 ${recorderState === "recording" ? "" : "opacity-25"}`}
-                style={{
-                  height: `${18 + ((index * 19) % 68)}px`,
-                  animation:
-                    recorderState === "recording"
-                      ? `waveform-rise ${0.72 + (index % 5) * 0.14}s ease-in-out infinite`
-                      : "none",
-                  animationDelay: `${index * 0.03}s`,
-                }}
-              />
+          <div className="mt-8 rounded-[1.8rem] bg-white/65 px-5 py-6">
+            <p className="font-data text-sm tracking-[0.2em] text-black/55">会话计时</p>
+            <div className="mt-4 whitespace-nowrap font-data text-[4.8rem] font-semibold leading-none tracking-[-0.08em] text-black md:text-[6rem]">
+              {formatTimer(seconds)}
+            </div>
+            <p className="mt-4 text-base leading-8 text-black/56">节奏不用着急，想停一下或者慢一点都可以。</p>
+          </div>
+        </section>
+
+        <section className="col-span-12 rounded-[2rem] bg-[#e6f4e8] p-6 md:p-8 lg:col-span-4">
+          <p className="font-data text-sm tracking-[0.22em] text-black/65">记忆水位</p>
+          <div className="mt-6 flex flex-col items-center gap-5 md:flex-row md:items-end md:gap-8 lg:flex-col lg:items-center">
+            <div className="relative h-[22rem] w-[10rem] shrink-0">
+              <div className="absolute left-1/2 top-0 h-14 w-14 -translate-x-1/2 rounded-t-[1.7rem] border-[4px] border-black/80 border-b-0 bg-[#f8fffa]" />
+              <div className="absolute left-1/2 top-10 h-[18rem] w-full -translate-x-1/2 overflow-hidden rounded-[3rem] border-[4px] border-black/80 bg-[#f8fffa]">
+                <div
+                  className="absolute inset-x-0 bottom-0 bg-[linear-gradient(180deg,rgba(33,150,83,0.28),rgba(10,128,77,0.78))] transition-[height] duration-700 ease-out"
+                  style={{ height: `${bottleFill * 100}%` }}
+                >
+                  <div className="absolute -top-4 left-[-8%] h-8 w-[116%] rounded-[50%] bg-white/35 bottle-wave-1" />
+                  <div className="absolute -top-5 left-[-4%] h-8 w-[118%] rounded-[50%] bg-white/20 bottle-wave-2" />
+                  <span className="absolute bottom-14 left-6 h-3 w-3 rounded-full bg-white/35 bottle-bubble-1" />
+                  <span className="absolute bottom-24 right-7 h-2.5 w-2.5 rounded-full bg-white/28 bottle-bubble-2" />
+                  <span className="absolute bottom-9 right-10 h-3.5 w-3.5 rounded-full bg-white/24 bottle-bubble-3" />
+                </div>
+              </div>
+            </div>
+
+            <div className="w-full">
+              <p className="font-data text-sm tracking-[0.2em] text-black/55">当前汇聚度</p>
+              <p className="mt-2 text-4xl font-black tracking-[-0.04em] text-black">{bottlePercent}%</p>
+              <p className="mt-3 text-base leading-8 text-black/58">
+                说得越具体，瓶中的记忆就会越满，系统会把它慢慢整理成更清晰的经验脉络。
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <section className="col-span-12 rounded-[2rem] bg-[#fff1d9] p-6 md:p-8 lg:col-span-4">
+          <p className="font-data text-sm tracking-[0.22em] text-black/65">讲述深度</p>
+          <div className="mt-6 space-y-4">
+            {depthScale.map((item) => {
+              const active = item.stage === depthStage;
+              return (
+                <div
+                  key={item.label}
+                  className={`rounded-[1.5rem] border-2 px-5 py-4 transition ${
+                    active ? "border-black bg-white/75" : "border-black/10 bg-white/40"
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <span
+                      className={`h-4 w-4 rounded-full ${active ? item.color : "bg-black/15"}`}
+                    />
+                    <p
+                      className={`font-data text-sm tracking-[0.2em] ${
+                        active ? "text-black" : "text-black/45"
+                      }`}
+                    >
+                      {item.label}
+                    </p>
+                  </div>
+                  <p className={`mt-3 text-base leading-8 ${active ? "text-black/78" : "text-black/48"}`}>
+                    {item.description}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        <section className="col-span-12 rounded-[2rem] bg-[#fff6f2] p-6 md:p-8 lg:col-span-4">
+          <p className="font-data text-sm tracking-[0.22em] text-black/65">最近片段</p>
+          <div className="mt-6 space-y-4">
+            {elderItems.slice(0, 4).map((item) => (
+              <article key={item.id} className="rounded-[1.4rem] bg-white/80 px-5 py-4">
+                <p className="font-data text-xs tracking-[0.2em] text-black/42">{formatTime(item.created_at)}</p>
+                <p className="mt-3 text-base leading-8 text-black/72">{item.transcript}</p>
+              </article>
             ))}
           </div>
+        </section>
 
-          <div className="mt-14 flex flex-wrap items-center gap-x-8 gap-y-5 text-sm text-black/72">
+        <section className="col-span-12 rounded-[2rem] bg-[#111111] p-4 md:p-5 lg:col-span-12">
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             <button
               onClick={requestTopicSwitch}
-              className="flex items-center gap-2 border-b border-black/35 pb-1 transition hover:border-black hover:text-black"
+              className="flex min-h-[76px] items-center justify-center gap-3 rounded-[1.4rem] bg-white/90 px-5 py-4 text-xl font-semibold text-black transition hover:scale-[1.01]"
             >
-              <SwitchCamera className="h-4 w-4" />
+              <SwitchCamera className="h-7 w-7" />
               换个话题
             </button>
 
             {recorderState === "idle" && (
               <button
                 onClick={startRecording}
-                className="flex items-center gap-2 border-b border-black/35 pb-1 transition hover:border-black hover:text-black"
+                className="flex min-h-[76px] items-center justify-center gap-3 rounded-[1.4rem] bg-emerald-400 px-5 py-4 text-xl font-semibold text-black transition hover:scale-[1.01]"
               >
-                <Play className="h-4 w-4" />
+                <Play className="h-7 w-7" />
                 开始录音
               </button>
             )}
@@ -300,16 +391,16 @@ export default function ElderPage() {
               <>
                 <button
                   onClick={pauseOrResume}
-                  className="flex items-center gap-2 border-b border-black/35 pb-1 transition hover:border-black hover:text-black"
+                  className="flex min-h-[76px] items-center justify-center gap-3 rounded-[1.4rem] bg-amber-300 px-5 py-4 text-xl font-semibold text-black transition hover:scale-[1.01]"
                 >
-                  <Pause className="h-4 w-4" />
-                  {recorderState === "recording" ? "暂停" : "继续"}
+                  <Pause className="h-7 w-7" />
+                  {recorderState === "recording" ? "暂停录音" : "继续录音"}
                 </button>
                 <button
                   onClick={stopRecording}
-                  className="flex items-center gap-2 border-b border-black/35 pb-1 transition hover:border-black hover:text-black"
+                  className="flex min-h-[76px] items-center justify-center gap-3 rounded-[1.4rem] bg-sky-300 px-5 py-4 text-xl font-semibold text-black transition hover:scale-[1.01]"
                 >
-                  <Square className="h-4 w-4" />
+                  <Square className="h-7 w-7" />
                   结束并上传
                 </button>
               </>
@@ -317,90 +408,13 @@ export default function ElderPage() {
 
             <button
               onClick={requestHalt}
-              className="flex items-center gap-2 border-b border-red-700/45 pb-1 text-red-700 transition hover:border-red-700 hover:text-red-800"
+              className="flex min-h-[76px] items-center justify-center gap-3 rounded-[1.4rem] bg-rose-500 px-5 py-4 text-xl font-semibold text-white transition hover:scale-[1.01]"
             >
-              <Square className="h-4 w-4" />
+              <Square className="h-7 w-7" />
               安全停止
             </button>
           </div>
         </section>
-
-        <section className="col-span-12 md:col-span-3 md:border-l md:border-neutral-300 md:px-5 lg:col-span-2 lg:px-8">
-          <p className="font-data text-xs tracking-[0.28em] text-black/44">会话计时</p>
-          <div className="mt-8 whitespace-nowrap font-data text-[4.2rem] font-light leading-none tracking-[-0.07em] text-black md:text-[5.4rem] lg:text-[6.4rem]">
-            {formatTimer(seconds)}
-          </div>
-          <p className="mt-5 text-sm leading-7 text-black/56">
-            节奏不用着急，想停一下或者慢一点都可以。
-          </p>
-        </section>
-
-        <aside className="col-span-12 md:col-span-4 md:border-l md:border-neutral-300 md:pl-8 lg:pl-10">
-          <p className="font-data text-xs tracking-[0.28em] text-black/44">讲述深度</p>
-
-          <div className="mt-8 grid gap-8 lg:grid-cols-[minmax(10rem,11rem)_minmax(0,1fr)] lg:items-start">
-            <div>
-              <div className="mx-auto flex w-[10rem] flex-col items-center lg:mx-0">
-                <div className="relative h-[24rem] w-full">
-                  <div className="absolute left-1/2 top-0 h-14 w-14 -translate-x-1/2 rounded-t-[1.6rem] border-[3px] border-black/70 border-b-0" />
-                  <div className="absolute left-1/2 top-10 h-[19rem] w-full -translate-x-1/2 overflow-hidden rounded-[3rem] border-[3px] border-black/70 bg-transparent">
-                    <div
-                      className="absolute inset-x-0 bottom-0 transition-[height] duration-700 ease-out"
-                      style={{ height: `${bottleFill * 100}%` }}
-                    >
-                      <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(17,17,17,0.08),rgba(17,17,17,0.2))]" />
-                      <div className="absolute -top-4 left-[-8%] h-8 w-[116%] rounded-[50%] bg-black/14 bottle-wave-1" />
-                      <div className="absolute -top-5 left-[-4%] h-8 w-[118%] rounded-[50%] bg-black/8 bottle-wave-2" />
-                      <span className="absolute bottom-14 left-6 h-2.5 w-2.5 rounded-full bg-black/12 bottle-bubble-1" />
-                      <span className="absolute bottom-24 right-7 h-2 w-2 rounded-full bg-black/10 bottle-bubble-2" />
-                      <span className="absolute bottom-9 right-10 h-3 w-3 rounded-full bg-black/10 bottle-bubble-3" />
-                    </div>
-                  </div>
-                </div>
-                <p className="font-data text-[11px] tracking-[0.22em] text-black/42">记忆水位</p>
-                <p className="mt-2 text-sm leading-7 text-black/58">当前汇聚度约 {bottlePercent}%</p>
-              </div>
-            </div>
-
-            <div className="space-y-8 lg:pt-10">
-              {depthScale.map((item) => {
-                const active = item.stage === depthStage;
-                return (
-                  <div key={item.label} className="flex gap-5">
-                    <div
-                      className="mt-2 h-2.5 w-2.5 rounded-full"
-                      style={{ background: active ? "#101010" : "#c8c4bd" }}
-                    />
-                    <div>
-                      <p
-                        className={`font-data text-xs tracking-[0.34em] ${
-                          active ? "text-black" : "text-black/34"
-                        }`}
-                      >
-                        {item.label}
-                      </p>
-                      <p className={`mt-3 text-sm leading-7 ${active ? "text-black/72" : "text-black/40"}`}>
-                        {item.description}
-                      </p>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="mt-14 border-t border-neutral-300 pt-6">
-            <p className="font-data text-xs tracking-[0.28em] text-black/44">近期片段</p>
-            <div className="mt-6 space-y-4">
-              {elderItems.slice(0, 4).map((item) => (
-                <article key={item.id} className="border-t border-neutral-300 pt-4">
-                  <p className="font-data text-[11px] tracking-[0.24em] text-black/42">{formatTime(item.created_at)}</p>
-                  <p className="mt-3 text-sm leading-7 text-black/68">{item.transcript}</p>
-                </article>
-              ))}
-            </div>
-          </div>
-        </aside>
       </main>
 
       <style jsx>{`
