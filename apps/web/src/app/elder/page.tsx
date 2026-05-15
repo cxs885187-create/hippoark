@@ -252,7 +252,7 @@ export default function ElderPage() {
             </div>
           </div>
 
-          <div className="mt-8 rounded-[1.8rem] bg-[#161616] px-5 py-6">
+          <div className="mt-8 overflow-hidden rounded-[1.8rem] bg-[#161616] px-5 py-6">
             <div className="flex h-24 items-end gap-2 overflow-hidden">
               {Array.from({ length: 28 }).map((_, index) => (
                 <span
@@ -270,6 +270,55 @@ export default function ElderPage() {
                   }}
                 />
               ))}
+            </div>
+
+            <div className="mt-6 border-t border-white/10 pt-5">
+              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                <button
+                  onClick={requestTopicSwitch}
+                  className="flex min-h-[76px] items-center justify-center gap-3 rounded-[1.4rem] bg-white/90 px-5 py-4 text-xl font-semibold text-black transition hover:scale-[1.01]"
+                >
+                  <SwitchCamera className="h-7 w-7" />
+                  换个话题
+                </button>
+
+                {recorderState === "idle" && (
+                  <button
+                    onClick={startRecording}
+                    className="flex min-h-[76px] items-center justify-center gap-3 rounded-[1.4rem] bg-emerald-400 px-5 py-4 text-xl font-semibold text-black transition hover:scale-[1.01]"
+                  >
+                    <Play className="h-7 w-7" />
+                    开始录音
+                  </button>
+                )}
+
+                {(recorderState === "recording" || recorderState === "paused") && (
+                  <>
+                    <button
+                      onClick={pauseOrResume}
+                      className="flex min-h-[76px] items-center justify-center gap-3 rounded-[1.4rem] bg-amber-300 px-5 py-4 text-xl font-semibold text-black transition hover:scale-[1.01]"
+                    >
+                      <Pause className="h-7 w-7" />
+                      {recorderState === "recording" ? "暂停录音" : "继续录音"}
+                    </button>
+                    <button
+                      onClick={stopRecording}
+                      className="flex min-h-[76px] items-center justify-center gap-3 rounded-[1.4rem] bg-sky-300 px-5 py-4 text-xl font-semibold text-black transition hover:scale-[1.01]"
+                    >
+                      <Square className="h-7 w-7" />
+                      结束并上传
+                    </button>
+                  </>
+                )}
+
+                <button
+                  onClick={requestHalt}
+                  className="flex min-h-[76px] items-center justify-center gap-3 rounded-[1.4rem] bg-rose-500 px-5 py-4 text-xl font-semibold text-white transition hover:scale-[1.01]"
+                >
+                  <Square className="h-7 w-7" />
+                  安全停止
+                </button>
+              </div>
             </div>
           </div>
         </section>
@@ -367,54 +416,6 @@ export default function ElderPage() {
           </div>
         </section>
 
-        <section className="col-span-12 rounded-[2rem] bg-[#111111] p-4 md:p-5 lg:col-span-12">
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-            <button
-              onClick={requestTopicSwitch}
-              className="flex min-h-[76px] items-center justify-center gap-3 rounded-[1.4rem] bg-white/90 px-5 py-4 text-xl font-semibold text-black transition hover:scale-[1.01]"
-            >
-              <SwitchCamera className="h-7 w-7" />
-              换个话题
-            </button>
-
-            {recorderState === "idle" && (
-              <button
-                onClick={startRecording}
-                className="flex min-h-[76px] items-center justify-center gap-3 rounded-[1.4rem] bg-emerald-400 px-5 py-4 text-xl font-semibold text-black transition hover:scale-[1.01]"
-              >
-                <Play className="h-7 w-7" />
-                开始录音
-              </button>
-            )}
-
-            {(recorderState === "recording" || recorderState === "paused") && (
-              <>
-                <button
-                  onClick={pauseOrResume}
-                  className="flex min-h-[76px] items-center justify-center gap-3 rounded-[1.4rem] bg-amber-300 px-5 py-4 text-xl font-semibold text-black transition hover:scale-[1.01]"
-                >
-                  <Pause className="h-7 w-7" />
-                  {recorderState === "recording" ? "暂停录音" : "继续录音"}
-                </button>
-                <button
-                  onClick={stopRecording}
-                  className="flex min-h-[76px] items-center justify-center gap-3 rounded-[1.4rem] bg-sky-300 px-5 py-4 text-xl font-semibold text-black transition hover:scale-[1.01]"
-                >
-                  <Square className="h-7 w-7" />
-                  结束并上传
-                </button>
-              </>
-            )}
-
-            <button
-              onClick={requestHalt}
-              className="flex min-h-[76px] items-center justify-center gap-3 rounded-[1.4rem] bg-rose-500 px-5 py-4 text-xl font-semibold text-white transition hover:scale-[1.01]"
-            >
-              <Square className="h-7 w-7" />
-              安全停止
-            </button>
-          </div>
-        </section>
       </main>
 
       <style jsx>{`
