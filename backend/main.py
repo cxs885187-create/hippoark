@@ -23,11 +23,52 @@ try:
         DATABASE_URL,
         DEFAULT_SUBJECTS,
         IS_PRODUCTION,
+        ASSET_MODEL_NAME,
+        MODEL_PROVIDER_LABEL,
         RESEARCHER_PASSWORD,
         RESEARCHER_USERNAME,
+        RECORDING_CHUNK_SECONDS,
+        TRANSCRIPTION_MODEL_NAME,
+    )
+    from .audio_pipeline import (
+        create_recording_session,
+        finalize_recording_session,
+        get_recording_session_or_404,
+        interaction_has_audio,
+        load_interaction_audio,
+        migrate_audio_schema,
+        normalize_audio_filename,
+        replace_interaction_audio,
+        store_recording_chunk,
     )
     from .database import Base, SessionLocal, engine, get_db
-    from .models import AssetSnapshot, Interaction, Researcher, Subject
+    from .mobile_releases import (
+        build_update_check_response,
+        coerce_published_at,
+        ensure_mobile_release_policies,
+        normalize_app_role,
+        normalize_build_number,
+        normalize_channel,
+        normalize_message,
+        normalize_notes,
+        normalize_platform,
+        normalize_release_status,
+        normalize_store_url,
+        normalize_title,
+        normalize_update_mode,
+        normalize_version_name,
+        release_history_to_dict,
+        release_policy_to_dict,
+    )
+    from .models import (
+        AssetSnapshot,
+        Interaction,
+        MobileReleaseHistory,
+        MobileReleasePolicy,
+        RecordingUploadSession,
+        Researcher,
+        Subject,
+    )
     from .security import (
         create_session_token,
         decode_session_token,
@@ -47,11 +88,52 @@ except ImportError:
         DATABASE_URL,
         DEFAULT_SUBJECTS,
         IS_PRODUCTION,
+        ASSET_MODEL_NAME,
+        MODEL_PROVIDER_LABEL,
         RESEARCHER_PASSWORD,
         RESEARCHER_USERNAME,
+        RECORDING_CHUNK_SECONDS,
+        TRANSCRIPTION_MODEL_NAME,
+    )
+    from audio_pipeline import (
+        create_recording_session,
+        finalize_recording_session,
+        get_recording_session_or_404,
+        interaction_has_audio,
+        load_interaction_audio,
+        migrate_audio_schema,
+        normalize_audio_filename,
+        replace_interaction_audio,
+        store_recording_chunk,
     )
     from database import Base, SessionLocal, engine, get_db
-    from models import AssetSnapshot, Interaction, Researcher, Subject
+    from mobile_releases import (
+        build_update_check_response,
+        coerce_published_at,
+        ensure_mobile_release_policies,
+        normalize_app_role,
+        normalize_build_number,
+        normalize_channel,
+        normalize_message,
+        normalize_notes,
+        normalize_platform,
+        normalize_release_status,
+        normalize_store_url,
+        normalize_title,
+        normalize_update_mode,
+        normalize_version_name,
+        release_history_to_dict,
+        release_policy_to_dict,
+    )
+    from models import (
+        AssetSnapshot,
+        Interaction,
+        MobileReleaseHistory,
+        MobileReleasePolicy,
+        RecordingUploadSession,
+        Researcher,
+        Subject,
+    )
     from security import (
         create_session_token,
         decode_session_token,
@@ -85,6 +167,43 @@ class AssetPayload(BaseModel):
     source_interaction_id: int | None = None
 
 
+class RecordingSessionStartPayload(BaseModel):
+    audio_filename: str | None = None
+    audio_mime: str | None = None
+
+
+class RecordingSessionFinalizePayload(BaseModel):
+    chunk_count: int = Field(ge=1)
+    audio_filename: str | None = None
+    audio_mime: str | None = None
+
+
+class MobileReleasePayload(BaseModel):
+    app_role: str
+    platform: str
+    channel: str
+    version_name: str
+    build_number: int
+    store_url: str | None = None
+    notes: str | None = None
+    status: str = "draft"
+    published_at: str | None = None
+
+
+class MobileReleasePolicyPayload(BaseModel):
+    app_role: str
+    platform: str
+    channel: str
+    latest_version_name: str
+    latest_build_number: int
+    minimum_version_name: str
+    minimum_build_number: int
+    update_mode: str
+    title: str
+    message: str
+    store_url: str | None = None
+
+
 def subject_to_dict(subject: Subject) -> dict:
     return {
         "id": subject.id,
@@ -108,7 +227,7 @@ def interaction_to_dict(interaction: Interaction) -> dict:
         "redaction_hit": interaction.redaction_hit,
         "created_at": interaction.created_at.isoformat() if interaction.created_at else None,
         "updated_at": interaction.updated_at.isoformat() if interaction.updated_at else None,
-        "audio_url": f"/api/interactions/{interaction.id}/audio" if interaction.audio_data else None,
+        "audio_url": f"/api/interactions/{interaction.id}/audio" if interaction_has_audio(interaction) else None,
         "source_interaction_id": interaction.source_interaction_id,
     }
 
@@ -143,11 +262,13 @@ def seed_defaults(db: Session) -> None:
                     is_active=index == 0,
                 )
             )
+    ensure_mobile_release_policies(db)
     db.commit()
 
 
 def ensure_initialized() -> None:
     Base.metadata.create_all(bind=engine)
+    migrate_audio_schema(engine)
     db = SessionLocal()
     try:
         seed_defaults(db)
@@ -219,6 +340,49 @@ def health() -> dict:
         "database": "sqlite" if DATABASE_URL.startswith("sqlite") else "sql",
         "cookie_secure": COOKIE_SECURE,
         "environment": "production" if IS_PRODUCTION else "development",
+        "model_provider": MODEL_PROVIDER_LABEL,
+        "transcription_model": TRANSCRIPTION_MODEL_NAME,
+        "asset_model": ASSET_MODEL_NAME,
+        "recording_chunk_seconds": RECORDING_CHUNK_SECONDS,
+    }
+
+
+@app.get("/admin/model-config")
+def get_model_config(_: Researcher = Depends(get_current_researcher)) -> dict:
+    return {
+        "provider": MODEL_PROVIDER_LABEL,
+        "transcription_model": TRANSCRIPTION_MODEL_NAME,
+        "asset_model": ASSET_MODEL_NAME,
+    }
+
+
+@app.get("/mobile/update/check")
+def check_mobile_update(
+    app_role: str,
+    platform: str,
+    channel: str,
+    version_name: str,
+    build_number: int,
+    db: Session = Depends(get_db),
+) -> dict:
+    try:
+        normalized_role = normalize_app_role(app_role)
+        normalized_platform = normalize_platform(platform)
+        normalized_channel = normalize_channel(channel)
+        normalized_version_name = normalize_version_name(version_name, field_name="version_name")
+        normalized_build_number = normalize_build_number(build_number, field_name="build_number")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return {
+        "update": build_update_check_response(
+            db,
+            app_role=normalized_role,
+            platform=normalized_platform,
+            channel=normalized_channel,
+            version_name=normalized_version_name,
+            build_number=normalized_build_number,
+        )
     }
 
 
@@ -251,6 +415,146 @@ def logout(response: Response) -> dict:
 @app.get("/auth/me")
 def me(researcher: Researcher = Depends(get_current_researcher)) -> dict:
     return {"user": {"id": researcher.id, "username": researcher.username}}
+
+
+@app.get("/admin/mobile/releases")
+def list_mobile_releases(
+    _: Researcher = Depends(get_current_researcher),
+    db: Session = Depends(get_db),
+) -> dict:
+    ensure_mobile_release_policies(db)
+    policies = list(
+        db.scalars(
+            select(MobileReleasePolicy).order_by(
+                MobileReleasePolicy.app_role.asc(),
+                MobileReleasePolicy.platform.asc(),
+                MobileReleasePolicy.channel.asc(),
+            )
+        )
+    )
+    releases = list(
+        db.scalars(
+            select(MobileReleaseHistory).order_by(
+                MobileReleaseHistory.published_at.desc(),
+                MobileReleaseHistory.build_number.desc(),
+                MobileReleaseHistory.id.desc(),
+            )
+        )
+    )
+    return {
+        "policies": [release_policy_to_dict(policy) for policy in policies],
+        "releases": [release_history_to_dict(release) for release in releases[:60]],
+    }
+
+
+@app.post("/admin/mobile/releases")
+def create_mobile_release(
+    payload: MobileReleasePayload,
+    _: Researcher = Depends(get_current_researcher),
+    db: Session = Depends(get_db),
+) -> dict:
+    try:
+        app_role = normalize_app_role(payload.app_role)
+        platform = normalize_platform(payload.platform)
+        channel = normalize_channel(payload.channel)
+        version_name = normalize_version_name(payload.version_name, field_name="version_name")
+        build_number = normalize_build_number(payload.build_number, field_name="build_number")
+        store_url = normalize_store_url(payload.store_url)
+        notes = normalize_notes(payload.notes)
+        status_value = normalize_release_status(payload.status)
+        published_at = coerce_published_at(payload.published_at, status=status_value)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    release = MobileReleaseHistory(
+        app_role=app_role,
+        platform=platform,
+        channel=channel,
+        version_name=version_name,
+        build_number=build_number,
+        store_url=store_url,
+        notes=notes,
+        status=status_value,
+        published_at=published_at,
+    )
+    db.add(release)
+    db.commit()
+    db.refresh(release)
+
+    if status_value == "published":
+        ensure_mobile_release_policies(db)
+        policy = db.scalar(
+            select(MobileReleasePolicy).where(
+                MobileReleasePolicy.app_role == app_role,
+                MobileReleasePolicy.platform == platform,
+                MobileReleasePolicy.channel == channel,
+            )
+        )
+        if policy is not None:
+            if build_number >= policy.latest_build_number:
+                policy.latest_version_name = version_name
+                policy.latest_build_number = build_number
+                if store_url:
+                    policy.store_url = store_url
+            if policy.minimum_build_number <= 0:
+                policy.minimum_version_name = version_name
+                policy.minimum_build_number = build_number
+            db.commit()
+
+    return {"release": release_history_to_dict(release)}
+
+
+@app.patch("/admin/mobile/release-policy")
+def update_mobile_release_policy(
+    payload: MobileReleasePolicyPayload,
+    _: Researcher = Depends(get_current_researcher),
+    db: Session = Depends(get_db),
+) -> dict:
+    try:
+        app_role = normalize_app_role(payload.app_role)
+        platform = normalize_platform(payload.platform)
+        channel = normalize_channel(payload.channel)
+        latest_version_name = normalize_version_name(payload.latest_version_name, field_name="latest_version_name")
+        latest_build_number = normalize_build_number(payload.latest_build_number, field_name="latest_build_number")
+        minimum_version_name = normalize_version_name(
+            payload.minimum_version_name,
+            field_name="minimum_version_name",
+        )
+        minimum_build_number = normalize_build_number(
+            payload.minimum_build_number,
+            field_name="minimum_build_number",
+        )
+        if minimum_build_number > latest_build_number:
+            raise ValueError("minimum_build_number cannot be greater than latest_build_number")
+        update_mode = normalize_update_mode(payload.update_mode)
+        title = normalize_title(payload.title)
+        message = normalize_message(payload.message)
+        store_url = normalize_store_url(payload.store_url)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    ensure_mobile_release_policies(db)
+    policy = db.scalar(
+        select(MobileReleasePolicy).where(
+            MobileReleasePolicy.app_role == app_role,
+            MobileReleasePolicy.platform == platform,
+            MobileReleasePolicy.channel == channel,
+        )
+    )
+    if policy is None:
+        raise HTTPException(status_code=404, detail="Release policy was not found")
+
+    policy.latest_version_name = latest_version_name
+    policy.latest_build_number = latest_build_number
+    policy.minimum_version_name = minimum_version_name
+    policy.minimum_build_number = minimum_build_number
+    policy.update_mode = update_mode
+    policy.title = title
+    policy.message = message
+    policy.store_url = store_url
+    db.commit()
+    db.refresh(policy)
+    return {"policy": release_policy_to_dict(policy)}
 
 
 @app.get("/subjects")
@@ -371,6 +675,92 @@ def get_subject_feed(subject_id: int, limit: int = 30, db: Session = Depends(get
     return {"items": [interaction_to_dict(item) for item in items]}
 
 
+@app.post("/subjects/{subject_id}/recording-sessions")
+def start_recording_session(
+    subject_id: int,
+    payload: RecordingSessionStartPayload,
+    db: Session = Depends(get_db),
+) -> dict:
+    subject = get_subject_or_404(subject_id, db)
+    session = create_recording_session(
+        db,
+        subject,
+        audio_filename=payload.audio_filename,
+        audio_mime=payload.audio_mime,
+    )
+    return {
+        "session": {
+            "id": session.id,
+            "chunk_seconds": RECORDING_CHUNK_SECONDS,
+            "subject_id": subject.id,
+        }
+    }
+
+
+@app.post("/subjects/{subject_id}/recording-sessions/{session_id}/chunks")
+async def upload_recording_chunk(
+    subject_id: int,
+    session_id: str,
+    chunk_index: int = Form(...),
+    audio: UploadFile = File(...),
+    db: Session = Depends(get_db),
+) -> dict:
+    if chunk_index < 0:
+        raise HTTPException(status_code=400, detail="chunk_index 不能小于 0。")
+
+    subject = get_subject_or_404(subject_id, db)
+    try:
+        session = get_recording_session_or_404(db, session_id, subject_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    chunk_bytes = await audio.read()
+    if not chunk_bytes:
+        raise HTTPException(status_code=400, detail="录音分段内容为空。")
+
+    chunk_key = store_recording_chunk(db, session, subject, chunk_index, chunk_bytes)
+    return {
+        "chunk": {
+            "chunk_index": chunk_index,
+            "size_bytes": len(chunk_bytes),
+            "storage_key": chunk_key,
+        }
+    }
+
+
+@app.post("/subjects/{subject_id}/recording-sessions/{session_id}/finalize")
+def finalize_subject_recording(
+    subject_id: int,
+    session_id: str,
+    payload: RecordingSessionFinalizePayload,
+    db: Session = Depends(get_db),
+) -> dict:
+    subject = get_subject_or_404(subject_id, db)
+    try:
+        session = get_recording_session_or_404(db, session_id, subject_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    if payload.audio_filename:
+        session.audio_filename = normalize_audio_filename(payload.audio_filename)
+    if payload.audio_mime:
+        session.audio_mime = payload.audio_mime
+    db.commit()
+
+    try:
+        interaction = finalize_recording_session(db, session, subject, payload.chunk_count)
+    except ValueError as exc:
+        session.status = "error"
+        db.commit()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        session.status = "error"
+        db.commit()
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    return {"item": interaction_to_dict(interaction)}
+
+
 @app.post("/subjects/{subject_id}/recordings")
 async def create_recording(
     subject_id: int,
@@ -379,34 +769,20 @@ async def create_recording(
 ) -> dict:
     subject = get_subject_or_404(subject_id, db)
     audio_bytes = await audio.read()
-    interaction = Interaction(
-        subject_id=subject.id,
-        speaker="elder",
-        kind="recording",
-        status="pending",
-        audio_data=audio_bytes,
-        audio_mime=audio.content_type,
-        audio_filename=audio.filename or "recording.webm",
-    )
-    db.add(interaction)
-    db.commit()
-    db.refresh(interaction)
-
     try:
-        transcript, redaction_hit = transcribe_audio(
-            audio_bytes=audio_bytes,
-            filename=interaction.audio_filename or "recording.webm",
-            mime_type=interaction.audio_mime,
+        session = create_recording_session(
+            db,
+            subject,
+            audio_filename=audio.filename,
+            audio_mime=audio.content_type,
         )
-        interaction.status = "transcribed"
-        interaction.transcript = transcript
-        interaction.redaction_hit = redaction_hit
-    except Exception as exc:
-        interaction.status = "error"
-        interaction.transcript = str(exc)
+        store_recording_chunk(db, session, subject, 0, audio_bytes)
+        interaction = finalize_recording_session(db, session, subject, 1)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
-    db.commit()
-    db.refresh(interaction)
     return {"item": interaction_to_dict(interaction)}
 
 
@@ -455,24 +831,20 @@ async def override_recording(
     db: Session = Depends(get_db),
 ) -> dict:
     interaction = get_interaction_or_404(interaction_id, db)
+    subject = get_subject_or_404(interaction.subject_id, db)
     audio_bytes = await audio.read()
     try:
-        transcript, redaction_hit = transcribe_audio(
+        interaction = replace_interaction_audio(
+            db,
+            interaction,
+            subject,
             audio_bytes=audio_bytes,
-            filename=audio.filename or "override.webm",
-            mime_type=audio.content_type,
+            audio_filename=audio.filename or "override.webm",
+            audio_mime=audio.content_type,
         )
-        interaction.transcript = transcript
-        interaction.status = "transcribed"
-        interaction.redaction_hit = redaction_hit
-        interaction.audio_data = audio_bytes
-        interaction.audio_mime = audio.content_type
-        interaction.audio_filename = audio.filename or "override.webm"
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    db.commit()
-    db.refresh(interaction)
     return {"item": interaction_to_dict(interaction)}
 
 
@@ -582,10 +954,12 @@ def get_latest_asset(subject_id: int, db: Session = Depends(get_db)) -> dict:
 @app.get("/interactions/{interaction_id}/audio")
 def get_audio(interaction_id: int, db: Session = Depends(get_db)) -> StreamingResponse:
     interaction = get_interaction_or_404(interaction_id, db)
-    if not interaction.audio_data:
-        raise HTTPException(status_code=404, detail="该交互没有音频。")
+    try:
+        audio_bytes, audio_mime, audio_filename = load_interaction_audio(interaction)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
     return StreamingResponse(
-        BytesIO(interaction.audio_data),
-        media_type=interaction.audio_mime or "audio/webm",
-        headers={"Content-Disposition": f'inline; filename="{interaction.audio_filename or "recording.webm"}"'},
+        BytesIO(audio_bytes),
+        media_type=audio_mime,
+        headers={"Content-Disposition": f'inline; filename="{audio_filename}"'},
     )

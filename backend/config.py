@@ -40,6 +40,14 @@ def get_bool_env(key: str, default: bool) -> bool:
     return raw in {"1", "true", "yes", "on"}
 
 
+def get_int_env(key: str, default: int) -> int:
+    raw = get_env(key, str(default)).strip()
+    try:
+        return int(raw)
+    except ValueError:
+        return default
+
+
 def parse_csv_env(key: str, default: list[str] | None = None) -> list[str]:
     raw = get_env(key, "")
     if not raw:
@@ -71,12 +79,17 @@ DATA_DIR = resolve_data_dir()
 DEFAULT_SQLITE_PATH = DATA_DIR / "hippoark_site.db"
 DATABASE_URL = normalize_database_url(get_env("DATABASE_URL", f"sqlite:///{DEFAULT_SQLITE_PATH.as_posix()}"))
 APP_SECRET = get_env("APP_SECRET", "hippoark-local-secret")
-SILICONFLOW_API_KEY = get_env("SILICONFLOW_API_KEY")
-SILICONFLOW_BASE_URL = get_env("SILICONFLOW_BASE_URL", "https://api.siliconflow.cn/v1")
+
+MODEL_PROVIDER_LABEL = get_env("MODEL_PROVIDER_LABEL", "SiliconFlow")
+MODEL_API_KEY = get_env("MODEL_API_KEY", get_env("SILICONFLOW_API_KEY"))
+MODEL_BASE_URL = get_env("MODEL_BASE_URL", get_env("SILICONFLOW_BASE_URL", "https://api.siliconflow.cn/v1"))
+TRANSCRIPTION_MODEL_NAME = get_env("TRANSCRIPTION_MODEL_NAME", "FunAudioLLM/SenseVoiceSmall")
+ASSET_MODEL_NAME = get_env("ASSET_MODEL_NAME", "deepseek-ai/DeepSeek-V3")
+
 RESEARCHER_USERNAME = get_env("RESEARCHER_USERNAME", "researcher")
 RESEARCHER_PASSWORD = get_env("RESEARCHER_PASSWORD", "hippoark2026")
 COOKIE_NAME = get_env("COOKIE_NAME", "hippoark_research")
-COOKIE_MAX_AGE = int(get_env("COOKIE_MAX_AGE", str(60 * 60 * 24)))
+COOKIE_MAX_AGE = get_int_env("COOKIE_MAX_AGE", 60 * 60 * 24)
 COOKIE_SECURE = get_bool_env("COOKIE_SECURE", IS_PRODUCTION or IS_VERCEL)
 COOKIE_SAMESITE = get_env("COOKIE_SAMESITE", "lax").lower() or "lax"
 COOKIE_DOMAIN = get_env("COOKIE_DOMAIN", "")
@@ -94,6 +107,26 @@ if vercel_url:
     DEFAULT_CORS_ORIGINS.append(f"https://{vercel_url}")
 
 CORS_ORIGINS = parse_csv_env("CORS_ORIGINS", DEFAULT_CORS_ORIGINS)
+
+AUDIO_STORAGE_LOCAL_DIR = Path(get_env("AUDIO_STORAGE_LOCAL_DIR", str(DATA_DIR / "audio"))).resolve()
+AUDIO_STORAGE_LOCAL_DIR.mkdir(parents=True, exist_ok=True)
+
+R2_ACCOUNT_ID = get_env("R2_ACCOUNT_ID")
+R2_ACCESS_KEY_ID = get_env("R2_ACCESS_KEY_ID")
+R2_SECRET_ACCESS_KEY = get_env("R2_SECRET_ACCESS_KEY")
+R2_BUCKET_NAME = get_env("R2_BUCKET_NAME")
+R2_REGION = get_env("R2_REGION", "auto")
+R2_PUBLIC_BASE_URL = get_env("R2_PUBLIC_BASE_URL")
+R2_ENDPOINT = get_env(
+    "R2_ENDPOINT",
+    f"https://{R2_ACCOUNT_ID}.r2.cloudflarestorage.com" if R2_ACCOUNT_ID else "",
+)
+
+R2_CONFIGURED = all([R2_ENDPOINT, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME])
+AUDIO_STORAGE_BACKEND = get_env("AUDIO_STORAGE_BACKEND", "r2" if R2_CONFIGURED else "local").lower()
+
+RECORDING_CHUNK_SECONDS = get_int_env("RECORDING_CHUNK_SECONDS", 20)
+RECORDING_MAX_CHUNKS = get_int_env("RECORDING_MAX_CHUNKS", 64)
 
 DEFAULT_SUBJECTS = [
     {"code": "P01", "display_name": "王奶奶"},

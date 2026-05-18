@@ -9,17 +9,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 try:
+    from .config import ASSET_MODEL_NAME, TRANSCRIPTION_MODEL_NAME
     from .models import Interaction, Subject
     from .prompt_engineering import ASSET_SYSTEM_PROMPT, TRANSCRIPTION_SYSTEM_PROMPT, build_asset_user_prompt
     from .security import create_siliconflow_client, desensitize_pii, humanize_siliconflow_error
 except ImportError:
+    from config import ASSET_MODEL_NAME, TRANSCRIPTION_MODEL_NAME
     from models import Interaction, Subject
     from prompt_engineering import ASSET_SYSTEM_PROMPT, TRANSCRIPTION_SYSTEM_PROMPT, build_asset_user_prompt
     from security import create_siliconflow_client, desensitize_pii, humanize_siliconflow_error
 
-
-TRANSCRIPTION_MODEL = "FunAudioLLM/SenseVoiceSmall"
-ASSET_MODEL = "deepseek-ai/DeepSeek-V3"
 
 UTTERANCE_SPLIT_PATTERN = re.compile(r"[。！？!?；;\n]+")
 
@@ -36,7 +35,7 @@ def transcribe_audio(audio_bytes: bytes, filename: str, mime_type: str | None = 
 
     try:
         result = create_siliconflow_client().audio.transcriptions.create(
-            model=TRANSCRIPTION_MODEL,
+            model=TRANSCRIPTION_MODEL_NAME,
             file=(filename, audio_bytes, mime_type or "application/octet-stream"),
             prompt=TRANSCRIPTION_SYSTEM_PROMPT,
         )
@@ -156,7 +155,7 @@ def build_family_asset(db: Session, subject_id: int, source_interaction_id: int 
 
     try:
         response = create_siliconflow_client().chat.completions.create(
-            model=ASSET_MODEL,
+            model=ASSET_MODEL_NAME,
             temperature=0.2,
             messages=[
                 {"role": "system", "content": ASSET_SYSTEM_PROMPT},

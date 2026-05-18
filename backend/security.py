@@ -14,9 +14,9 @@ import httpx
 from openai import APIConnectionError, APIStatusError, APITimeoutError, OpenAI
 
 try:
-    from .config import APP_SECRET, COOKIE_MAX_AGE, SILICONFLOW_API_KEY, SILICONFLOW_BASE_URL
+    from .config import APP_SECRET, COOKIE_MAX_AGE, MODEL_API_KEY, MODEL_BASE_URL, MODEL_PROVIDER_LABEL
 except ImportError:
-    from config import APP_SECRET, COOKIE_MAX_AGE, SILICONFLOW_API_KEY, SILICONFLOW_BASE_URL
+    from config import APP_SECRET, COOKIE_MAX_AGE, MODEL_API_KEY, MODEL_BASE_URL, MODEL_PROVIDER_LABEL
 
 
 SUBJECT_CODE_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
@@ -85,13 +85,14 @@ def validate_subject_fields(code: str, display_name: str) -> tuple[str, str]:
 
 @lru_cache(maxsize=1)
 def create_siliconflow_client() -> OpenAI:
-    if not SILICONFLOW_API_KEY:
-        raise RuntimeError("缺少 SILICONFLOW_API_KEY")
+    if not MODEL_API_KEY:
+        raise RuntimeError(f"缺少 {MODEL_PROVIDER_LABEL} API Key")
     http_client = httpx.Client(timeout=httpx.Timeout(120.0, connect=20.0), trust_env=False)
-    return OpenAI(api_key=SILICONFLOW_API_KEY, base_url=SILICONFLOW_BASE_URL, http_client=http_client)
+    return OpenAI(api_key=MODEL_API_KEY, base_url=MODEL_BASE_URL, http_client=http_client)
 
 
 def humanize_siliconflow_error(exc: Exception) -> str:
+    provider = MODEL_PROVIDER_LABEL
     if isinstance(exc, APIStatusError):
         status_code = exc.status_code
         response_text = ""
@@ -101,19 +102,19 @@ def humanize_siliconflow_error(exc: Exception) -> str:
             response_text = ""
         lowered = response_text.lower()
         if status_code == 401 or "invalid token" in lowered or "unauthorized" in lowered:
-            return "SiliconFlow API Key 无效或已过期。"
+            return f"{provider} API Key 无效或已过期。"
         if status_code == 403 and ("balance is insufficient" in lowered or '"code":30001' in lowered):
-            return "SiliconFlow 账户余额不足，请充值后重试。"
+            return f"{provider} 账户余额不足，请充值后重试。"
         if status_code == 429:
-            return "SiliconFlow 请求过于频繁，请稍后重试。"
+            return f"{provider} 请求过于频繁，请稍后重试。"
         if status_code >= 500:
-            return "SiliconFlow 服务暂时不可用，请稍后重试。"
-        return f"SiliconFlow 请求失败 (HTTP {status_code})。"
+            return f"{provider} 服务暂时不可用，请稍后重试。"
+        return f"{provider} 请求失败 (HTTP {status_code})。"
     if isinstance(exc, APITimeoutError):
-        return "SiliconFlow 请求超时，请稍后重试。"
+        return f"{provider} 请求超时，请稍后重试。"
     if isinstance(exc, APIConnectionError):
-        return "SiliconFlow 网络连接失败，请检查网络环境。"
-    return f"SiliconFlow 调用失败：{exc.__class__.__name__}"
+        return f"{provider} 网络连接失败，请检查网络环境。"
+    return f"{provider} 调用失败：{exc.__class__.__name__}"
 
 
 def desensitize_pii(text: str) -> tuple[str, bool]:

@@ -44,8 +44,15 @@ export default function ElderPage() {
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const timerRef = useRef<number | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
   const spokenPromptIdRef = useRef<number | null>(null);
+  const sessionIdRef = useRef<string | null>(null);
+  const nextChunkIndexRef = useRef(0);
+  const pendingChunkUploadsRef = useRef<Promise<void>[]>([]);
+  const pendingChunkBlobsRef = useRef<Map<number, Blob>>(new Map());
+  const uploadFailureRef = useRef<string | null>(null);
+  const chunkSecondsRef = useRef(20);
+  const audioFilenameRef = useRef("hippoark-recording.webm");
+  const audioMimeRef = useRef("audio/webm");
 
   const feed = feedResource.data?.items ?? [];
   const latestPrompt =
@@ -119,24 +126,119 @@ export default function ElderPage() {
     };
   }, []);
 
-  async function uploadRecording(blob: Blob) {
+  async function createRecordingSession(filename: string, mimeType: string) {
     if (!activeSubject) {
       return;
     }
 
-    setRecorderState("uploading");
-    setStatusMessage("正在上传录音并等待转录");
+    const response = await apiRequest<{ session: { id: string; chunk_seconds: number } }>(
+      `/api/subjects/${activeSubject.id}/recording-sessions`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          audio_filename: filename,
+          audio_mime: mimeType,
+        }),
+      },
+    );
+    sessionIdRef.current = response.session.id;
+    chunkSecondsRef.current = response.session.chunk_seconds || 20;
+    nextChunkIndexRef.current = 0;
+    pendingChunkUploadsRef.current = [];
+    pendingChunkBlobsRef.current = new Map();
+    uploadFailureRef.current = null;
+    audioFilenameRef.current = filename;
+    audioMimeRef.current = mimeType;
+  }
+
+  async function uploadChunkWithRetry(chunkIndex: number, chunkBlob: Blob, attempt = 1): Promise<void> {
+    if (!activeSubject || !sessionIdRef.current) {
+      throw new Error("录音上传会话不存在。");
+    }
+
     const form = new FormData();
-    form.append("audio", blob, `hippoark-${Date.now()}.webm`);
+    form.append("chunk_index", String(chunkIndex));
+    form.append("audio", chunkBlob, `chunk-${chunkIndex}.webm`);
 
     try {
-      await apiRequest<{ item: Interaction }>(`/api/subjects/${activeSubject.id}/recordings`, {
+      await apiRequest(`/api/subjects/${activeSubject.id}/recording-sessions/${sessionIdRef.current}/chunks`, {
         method: "POST",
         body: form,
       });
+      pendingChunkBlobsRef.current.delete(chunkIndex);
+    } catch (error) {
+      if (attempt < 3) {
+        await uploadChunkWithRetry(chunkIndex, chunkBlob, attempt + 1);
+        return;
+      }
+      throw error;
+    }
+  }
+
+  function queueChunkUpload(chunkBlob: Blob) {
+    if (!chunkBlob.size) {
+      return;
+    }
+
+    const chunkIndex = nextChunkIndexRef.current;
+    nextChunkIndexRef.current += 1;
+    pendingChunkBlobsRef.current.set(chunkIndex, chunkBlob);
+
+    const task = uploadChunkWithRetry(chunkIndex, chunkBlob).catch((error) => {
+      uploadFailureRef.current = error instanceof Error ? error.message : "录音分段上传失败";
+      throw error;
+    });
+
+    pendingChunkUploadsRef.current.push(task);
+  }
+
+  async function flushPendingChunks() {
+    const pendingTasks = pendingChunkUploadsRef.current;
+    pendingChunkUploadsRef.current = [];
+    await Promise.allSettled(pendingTasks);
+
+    if (!pendingChunkBlobsRef.current.size) {
+      return;
+    }
+
+    const entries = Array.from(pendingChunkBlobsRef.current.entries());
+    for (const [chunkIndex, blob] of entries) {
+      await uploadChunkWithRetry(chunkIndex, blob);
+    }
+  }
+
+  async function finalizeRecordingSession() {
+    if (!activeSubject || !sessionIdRef.current) {
+      return;
+    }
+
+    setRecorderState("uploading");
+    setStatusMessage("正在分段整理录音并等待转录");
+
+    try {
+      await flushPendingChunks();
+      if (uploadFailureRef.current) {
+        throw new Error(uploadFailureRef.current);
+      }
+
+      await apiRequest<{ item: Interaction }>(
+        `/api/subjects/${activeSubject.id}/recording-sessions/${sessionIdRef.current}/finalize`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            chunk_count: nextChunkIndexRef.current,
+            audio_filename: audioFilenameRef.current,
+            audio_mime: audioMimeRef.current,
+          }),
+        },
+      );
+
       setStatusMessage("录音已提交，系统正在同步最新结果");
       setSeconds(0);
       setRecorderState("idle");
+      sessionIdRef.current = null;
+      nextChunkIndexRef.current = 0;
+      pendingChunkBlobsRef.current.clear();
       await feedResource.refresh();
     } catch (error) {
       setStatusMessage(error instanceof Error ? error.message : "录音提交失败");
@@ -159,27 +261,26 @@ export default function ElderPage() {
       const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
         ? "audio/webm;codecs=opus"
         : "audio/webm";
+      const filename = `hippoark-${Date.now()}.webm`;
+      await createRecordingSession(filename, mimeType);
       const recorder = new MediaRecorder(stream, { mimeType });
 
       streamRef.current = stream;
       recorderRef.current = recorder;
-      chunksRef.current = [];
 
       recorder.ondataavailable = (event) => {
         if (event.data.size > 0) {
-          chunksRef.current.push(event.data);
+          queueChunkUpload(event.data);
         }
       };
 
       recorder.onstop = () => {
-        const blob = new Blob(chunksRef.current, { type: recorder.mimeType || "audio/webm" });
-        chunksRef.current = [];
         streamRef.current?.getTracks().forEach((track) => track.stop());
         streamRef.current = null;
-        void uploadRecording(blob);
+        void finalizeRecordingSession();
       };
 
-      recorder.start();
+      recorder.start(chunkSecondsRef.current * 1000);
       setSeconds(0);
       setRecorderState("recording");
       setStatusMessage("录音进行中，请自然讲述");
@@ -245,15 +346,15 @@ export default function ElderPage() {
 
           <h1 className="cjk-display mt-6 text-[3.6rem] font-black md:text-[5rem]">海马体方舟</h1>
 
-          <div className="mt-8 rounded-[1.8rem] bg-white/70 p-6">
-            <p className="font-data text-sm tracking-[0.2em] text-black/55">当前提示</p>
-            <div className="cjk-display mt-4 text-[2.25rem] font-black leading-[1.36] text-black md:text-[3.3rem]">
-              {latestPrompt?.transcript ?? "您想从哪一段回忆开始都可以，我会在这里陪您慢慢听。"}
+          <div className="mt-8 overflow-hidden rounded-[1.8rem] bg-[#161616] px-5 py-6 text-[#f7f1e7] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+            <div className="rounded-[1.5rem] bg-white/8 px-5 py-5">
+              <p className="font-data text-sm tracking-[0.2em] text-[#f7f1e7]/65">当前提示</p>
+              <div className="cjk-display mt-4 text-[2.25rem] font-black leading-[1.36] text-[#fff9ef] md:text-[3.3rem]">
+                {latestPrompt?.transcript ?? "您想从哪一段回忆开始都可以，我会在这里陪您慢慢听。"}
+              </div>
             </div>
-          </div>
 
-          <div className="mt-8 overflow-hidden rounded-[1.8rem] bg-[#161616] px-5 py-6">
-            <div className="flex h-24 items-end gap-2 overflow-hidden">
+            <div className="mt-6 flex h-24 items-end gap-2 overflow-hidden rounded-[1.4rem] bg-white/4 px-4 py-4">
               {Array.from({ length: 28 }).map((_, index) => (
                 <span
                   key={index}

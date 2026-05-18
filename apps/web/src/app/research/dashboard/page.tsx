@@ -26,6 +26,7 @@ import { useRouter } from "next/navigation";
 
 import { usePollingResource } from "@/hooks/use-polling-resource";
 import { apiRequest } from "@/lib/api";
+import { isStandaloneApp, resolveApiUrl } from "@/lib/runtime";
 import type { ActivityPoint, AssetSnapshot, Interaction, Metrics, Subject } from "@/lib/types";
 
 const qaLibrary = [
@@ -235,18 +236,25 @@ export default function ResearchDashboardPage() {
   }
 
   async function createSubject() {
+    if (!newCode.trim() || !newName.trim()) {
+      setMessage("请先填写受试者编号和姓名。");
+      return;
+    }
+
     await apiRequest("/api/subjects", {
       method: "POST",
-      body: JSON.stringify({ code: newCode, display_name: newName }),
+      body: JSON.stringify({ code: newCode.trim(), display_name: newName.trim() }),
     });
     setNewCode("");
     setNewName("");
+    setEditState({ subjectId: null, code: "", name: "" });
     setMessage("新受试者已创建。");
     await subjectsResource.refresh();
   }
 
   async function activateSubject(subjectId: number) {
     await apiRequest(`/api/subjects/${subjectId}/activate`, { method: "POST" });
+    setEditState({ subjectId: null, code: "", name: "" });
     setMessage("当前受试者已切换。");
     await refreshAll();
   }
@@ -255,11 +263,16 @@ export default function ResearchDashboardPage() {
     if (!activeSubject) {
       return;
     }
+    if (!editCode.trim() || !editName.trim()) {
+      setMessage("编号和姓名都不能为空。");
+      return;
+    }
 
     await apiRequest(`/api/subjects/${activeSubject.id}`, {
       method: "PATCH",
-      body: JSON.stringify({ code: editCode, display_name: editName }),
+      body: JSON.stringify({ code: editCode.trim(), display_name: editName.trim() }),
     });
+    setEditState({ subjectId: null, code: "", name: "" });
     setMessage("当前受试者信息已更新。");
     await subjectsResource.refresh();
   }
@@ -270,6 +283,7 @@ export default function ResearchDashboardPage() {
     }
 
     await apiRequest(`/api/subjects/${activeSubject.id}`, { method: "DELETE" });
+    setEditState({ subjectId: null, code: "", name: "" });
     setMessage("受试者已删除。");
     await refreshAll();
   }
@@ -376,14 +390,16 @@ export default function ResearchDashboardPage() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-3">
                 <div className="flex items-center gap-2 rounded-full border border-white/10 bg-white/4 px-3 py-2">
-                  <button
+                  {!isStandaloneApp && (
+                    <button
                     type="button"
                     aria-label="返回首页"
                     onClick={() => router.push("/")}
                     className="flex h-8 w-8 items-center justify-center rounded-full bg-white/4 text-slate-300 transition hover:bg-white/10 hover:text-white"
                   >
-                    <Home className="h-4 w-4" />
-                  </button>
+                      <Home className="h-4 w-4" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     aria-label="切换到上一位受试者"
@@ -423,6 +439,14 @@ export default function ResearchDashboardPage() {
                   className="flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-white/4 text-slate-300 transition hover:border-white/20 hover:text-white"
                 >
                   <Bell className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => router.push("/research/releases")}
+                  className="flex items-center gap-2 rounded-full border border-cyan-300/18 bg-cyan-400/10 px-4 py-2 text-sm text-slate-100 transition hover:border-cyan-300/35 hover:bg-cyan-400/14"
+                >
+                  版本管理
+                  <ArrowUpRight className="h-4 w-4" />
                 </button>
                 <div className="rounded-full border border-white/10 bg-white/4 px-4 py-2 text-sm text-slate-200">
                   {meResource.data?.user.username ?? "researcher"}
@@ -609,7 +633,9 @@ export default function ResearchDashboardPage() {
                             {formatDateTime(item.created_at)}
                           </p>
                         </div>
-                        {item.audio_url && <audio controls src={item.audio_url} className="h-8 max-w-[240px]" />}
+                        {item.audio_url && (
+                          <audio controls src={resolveApiUrl(item.audio_url)} className="h-8 max-w-[240px]" />
+                        )}
                       </div>
 
                       {item.speaker === "elder" ? (
