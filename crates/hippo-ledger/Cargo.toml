@@ -1,0 +1,20 @@
+[package]
+name = "hippo-ledger"
+edition.workspace = true
+version.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+chrono.workspace = true
+hippo-domain = { path = "../hippo-domain" }
+hippo-secrets = { path = "../hippo-secrets" }
+rusqlite.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+hippo-secrets = { path = "../hippo-secrets", features = ["test-utils"] }
+tempfile.workspace = true
