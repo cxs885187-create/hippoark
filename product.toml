@@ -1,0 +1,10 @@
+[software]
+name_zh = "河马方舟老年人口述记忆采集与智能体管理系统"
+short_name = "HippoArk Field Station"
+version = "1.0.0"
+registration_version = "V1.0"
+data_format_version = 1
+
+[release]
+channel = "stable"
+default_bind = "127.0.0.1:3210"
