@@ -1,0 +1,20 @@
+[package]
+name = "hippo-evidence"
+edition.workspace = true
+version.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+aes-gcm.workspace = true
+getrandom.workspace = true
+hippo-secrets = { path = "../hippo-secrets" }
+hmac.workspace = true
+serde.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+hippo-secrets = { path = "../hippo-secrets", features = ["test-utils"] }
+tempfile.workspace = true

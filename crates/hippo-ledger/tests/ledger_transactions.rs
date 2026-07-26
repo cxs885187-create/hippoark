@@ -3,16 +3,17 @@ mod support;
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
-use hippo_domain::ConsentScope;
-use hippo_ledger::{Ledger, LedgerError};
+use hippo_domain::{ConsentScope, SubjectId};
+use hippo_ledger::{FieldEvidence, Ledger, LedgerError};
 use hippo_secrets::TestKeySource;
 use rusqlite::types::Value;
 use rusqlite::{OptionalExtension, params, params_from_iter};
 use sha2::{Digest, Sha256};
 use support::{TestLedger, open_raw_connection, test_master_key};
 
-const CORE_TABLES: [&str; 29] = [
+const CORE_TABLES: [&str; 30] = [
     "subjects",
+    "evidence_store_binding",
     "subject_aliases",
     "research_protocols",
     "session_conditions",
@@ -94,6 +95,14 @@ const IMMUTABLE_FACT_TABLES: [&str; 19] = [
     "personal_baselines",
     "audit_events",
 ];
+
+const TASK4_V1_CHECKSUM: &str = "60657032c4ef5e296faeaeb07cf98c6bd41c6c2cf240a25be7243284a4411d4a";
+const TASK4_V1_MIGRATION: &str = include_str!("../migrations/0001_core.sql");
+const MIGRATION_TABLE: &str = "CREATE TABLE schema_migrations (
+    version INTEGER NOT NULL PRIMARY KEY,
+    checksum TEXT NOT NULL,
+    applied_at TEXT NOT NULL
+);";
 
 #[test]
 fn consent_change_and_audit_event_commit_together() {
@@ -1043,7 +1052,210 @@ fn core_migration_creates_all_tables_once() {
     for expected in CORE_TABLES {
         assert!(actual.contains(expected), "missing table {expected}");
     }
-    assert_eq!(migration_count, 1);
+    assert_eq!(migration_count, 2);
+}
+
+#[test]
+fn v1_migration_source_is_byte_identical_to_the_task4_release() {
+    assert_eq!(migration_checksum(TASK4_V1_MIGRATION), TASK4_V1_CHECKSUM);
+}
+
+#[test]
+fn a_real_task4_sqlcipher_database_upgrades_to_v2_without_losing_facts() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("task4-v1.db");
+    let connection = create_task4_database(&path);
+    let identities = [
+        ("老人-01", "field session one", "recording session one"),
+        ("subject a", "field/session/two", "recording/session/two"),
+        ("a/b", "现场 会话/三", "录音 会话/三"),
+    ];
+    for (index, (subject, field_session, recording_session)) in identities.iter().enumerate() {
+        connection
+            .execute(
+                "INSERT INTO subjects(subject_id, status, created_at)
+                 VALUES (?1, 'active', '2026-01-01T00:00:00Z')",
+                [subject],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO field_sessions(
+                     session_id, subject_id, status, request_id, payload_json, created_at
+                 ) VALUES (?1, ?2, 'created', ?3, '{}', '2026-01-01T00:00:00Z')",
+                params![field_session, subject, format!("field-request-{index}")],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO recording_sessions(
+                     recording_session_id, subject_id, field_session_id, status,
+                     request_id, payload_json, created_at
+                 ) VALUES (?1, ?2, ?3, 'created', ?4, '{}', '2026-01-01T00:00:00Z')",
+                params![
+                    recording_session,
+                    subject,
+                    field_session,
+                    format!("recording-request-{index}")
+                ],
+            )
+            .unwrap();
+    }
+    drop(connection);
+
+    let ledger = Ledger::open(&path, &TestKeySource::new(test_master_key())).unwrap();
+
+    for (index, (raw_subject, field_session, recording_session)) in identities.iter().enumerate() {
+        let subject = SubjectId::parse(*raw_subject).unwrap();
+        let sessions = ledger.list_sessions(&subject).unwrap();
+        assert_eq!(sessions.len(), 1);
+        assert_eq!(sessions[0].session_id, *field_session);
+        assert_eq!(sessions[0].subject_id, subject);
+        let recording = ledger
+            .start_recording_session(
+                &subject,
+                recording_session,
+                &format!("recording-request-{index}"),
+            )
+            .unwrap();
+        assert_eq!(recording.recording_session_id, *recording_session);
+        assert_eq!(recording.subject_id, subject);
+    }
+
+    let root = FieldEvidence::bootstrap_evidence_root(directory.path(), "evidence").unwrap();
+    let evidence_root = root.path().to_path_buf();
+    let field = FieldEvidence::open(&path, root, &TestKeySource::new(test_master_key())).unwrap();
+    for (index, (raw_subject, _, recording_session)) in identities.iter().enumerate() {
+        let subject = SubjectId::parse(*raw_subject).unwrap();
+        let sequence_number = u64::try_from(index).unwrap();
+        let audio = format!("legacy-compatible-audio-{index}");
+        field
+            .commit_recording_chunk(
+                &subject,
+                recording_session,
+                sequence_number,
+                audio.as_bytes(),
+            )
+            .unwrap();
+        let stored = field
+            .read_recording_chunk(&subject, recording_session, sequence_number)
+            .unwrap();
+        assert_eq!(stored.plaintext(), audio.as_bytes());
+
+        let record = field
+            .find_recording_chunk(&subject, recording_session, sequence_number)
+            .unwrap()
+            .unwrap();
+        assert!(!record.object_name.contains(raw_subject));
+        assert!(!record.object_name.contains(recording_session));
+        assert!(evidence_root.join(&record.object_name).is_file());
+        assert_strict_derived_object_name(&record.object_name, sequence_number);
+    }
+
+    let connection = open_raw_connection(&path);
+    let subject_count: i64 = connection
+        .query_row("SELECT COUNT(*) FROM subjects", [], |row| row.get(0))
+        .unwrap();
+    let versions = connection
+        .prepare("SELECT version FROM schema_migrations ORDER BY version")
+        .unwrap()
+        .query_map([], |row| row.get::<_, i64>(0))
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    assert_eq!(subject_count, 3);
+    assert_eq!(versions, vec![1, 2]);
+}
+
+fn assert_strict_derived_object_name(object_name: &str, index: u64) {
+    let components = object_name.split('/').collect::<Vec<_>>();
+    assert_eq!(components.len(), 4);
+    assert_eq!(components[0], "objects");
+    for component in &components[1..=2] {
+        assert_eq!(component.len(), 64);
+        assert!(
+            component
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        );
+    }
+    assert_eq!(components[3], format!("{index:020}.hpae"));
+}
+
+#[test]
+fn v2_checksum_mismatch_is_rejected() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("bad-v2-checksum.db");
+    drop(Ledger::open(&path, &TestKeySource::new(test_master_key())).unwrap());
+    let connection = open_raw_connection(&path);
+    connection
+        .execute(
+            "UPDATE schema_migrations SET checksum = 'tampered' WHERE version = 2",
+            [],
+        )
+        .unwrap();
+    drop(connection);
+
+    assert!(matches!(
+        Ledger::open(&path, &TestKeySource::new(test_master_key())),
+        Err(LedgerError::Migration)
+    ));
+}
+
+#[test]
+fn partial_v2_schema_is_rejected_without_recording_a_half_migration() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("partial-v2.db");
+    let connection = create_task4_database(&path);
+    connection
+        .execute_batch("CREATE TABLE evidence_store_binding(poison TEXT NOT NULL);")
+        .unwrap();
+    drop(connection);
+
+    assert!(matches!(
+        Ledger::open(&path, &TestKeySource::new(test_master_key())),
+        Err(LedgerError::Migration)
+    ));
+
+    let connection = open_raw_connection(&path);
+    let versions = connection
+        .prepare("SELECT version FROM schema_migrations ORDER BY version")
+        .unwrap()
+        .query_map([], |row| row.get::<_, i64>(0))
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    let poison_columns: i64 = connection
+        .query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('evidence_store_binding')
+             WHERE name = 'poison'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(versions, vec![1]);
+    assert_eq!(poison_columns, 1);
+}
+
+#[test]
+fn future_migration_versions_are_rejected() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("future-version.db");
+    drop(Ledger::open(&path, &TestKeySource::new(test_master_key())).unwrap());
+    let connection = open_raw_connection(&path);
+    connection
+        .execute(
+            "INSERT INTO schema_migrations(version, checksum, applied_at)
+             VALUES (3, 'future', '2026-01-01T00:00:00Z')",
+            [],
+        )
+        .unwrap();
+    drop(connection);
+
+    assert!(matches!(
+        Ledger::open(&path, &TestKeySource::new(test_master_key())),
+        Err(LedgerError::Migration)
+    ));
 }
 
 #[test]
@@ -1605,6 +1817,24 @@ fn is_semantic_constraint(error: &rusqlite::Error) -> bool {
 }
 
 fn migration_source_checksum() -> String {
-    let digest = Sha256::digest(include_str!("../migrations/0001_core.sql").as_bytes());
+    migration_checksum(include_str!("../migrations/0001_core.sql"))
+}
+
+fn migration_checksum(source: &str) -> String {
+    let digest = Sha256::digest(source.as_bytes());
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn create_task4_database(path: &std::path::Path) -> rusqlite::Connection {
+    let connection = open_raw_connection(path);
+    connection.execute_batch(MIGRATION_TABLE).unwrap();
+    connection.execute_batch(TASK4_V1_MIGRATION).unwrap();
+    connection
+        .execute(
+            "INSERT INTO schema_migrations(version, checksum, applied_at)
+             VALUES (1, ?1, '2026-01-01T00:00:00Z')",
+            [TASK4_V1_CHECKSUM],
+        )
+        .unwrap();
+    connection
 }

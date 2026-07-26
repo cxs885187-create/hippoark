@@ -7,13 +7,23 @@ license.workspace = true
 
 [dependencies]
 chrono.workspace = true
+getrandom.workspace = true
 hippo-domain = { path = "../hippo-domain" }
+hippo-evidence = { path = "../hippo-evidence" }
 hippo-secrets = { path = "../hippo-secrets" }
 rusqlite.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
 uuid.workspace = true
+zeroize.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl"] }
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
 
 [dev-dependencies]
 hippo-secrets = { path = "../hippo-secrets", features = ["test-utils"] }

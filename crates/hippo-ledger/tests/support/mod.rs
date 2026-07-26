@@ -3,27 +3,43 @@
 use std::path::{Path, PathBuf};
 
 use hippo_domain::{ConsentScope, SubjectId};
-use hippo_ledger::{Ledger, LedgerError, SessionRecord};
+use hippo_ledger::{FieldEvidence, Ledger, LedgerError, SessionRecord};
 use hippo_secrets::{KeyPurpose, KeySource, TestKeySource, derive_key};
 use rusqlite::{Connection, ffi};
+use sha2::{Digest, Sha256};
 
 const TEST_MASTER_KEY: [u8; 32] = [0x42; 32];
+const SUBJECT_COMPONENT_DOMAIN: &[u8] = b"hippoark/evidence-path/subject/v1";
+const SESSION_COMPONENT_DOMAIN: &[u8] = b"hippoark/evidence-path/session/v1";
 
 pub struct TestLedger {
     _directory: tempfile::TempDir,
     path: PathBuf,
+    evidence_root: PathBuf,
     ledger: Ledger,
+    field: FieldEvidence,
 }
 
 impl TestLedger {
     pub fn new() -> Self {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("authoritative.db");
+        let evidence_root_token =
+            FieldEvidence::bootstrap_evidence_root(directory.path(), "evidence").unwrap();
+        let evidence_root = evidence_root_token.path().to_path_buf();
         let ledger = Ledger::open(&path, &TestKeySource::new(TEST_MASTER_KEY)).unwrap();
+        let field = FieldEvidence::open(
+            &path,
+            evidence_root_token,
+            &TestKeySource::new(TEST_MASTER_KEY),
+        )
+        .unwrap();
         Self {
             _directory: directory,
             path,
+            evidence_root,
             ledger,
+            field,
         }
     }
 
@@ -33,6 +49,18 @@ impl TestLedger {
 
     pub fn ledger(&self) -> &Ledger {
         &self.ledger
+    }
+
+    pub fn field(&self) -> &FieldEvidence {
+        &self.field
+    }
+
+    pub fn evidence_root(&self) -> &Path {
+        &self.evidence_root
+    }
+
+    pub fn object_path(&self, subject: &str, session: &str, index: u64) -> PathBuf {
+        evidence_object_path(&self.evidence_root, subject, session, index)
     }
 
     pub fn raw_connection(&self) -> Connection {
@@ -87,6 +115,25 @@ pub fn test_master_key() -> [u8; 32] {
     TEST_MASTER_KEY
 }
 
+pub fn evidence_object_path(root: &Path, subject: &str, session: &str, index: u64) -> PathBuf {
+    root.join("objects")
+        .join(derive_identity_component(SUBJECT_COMPONENT_DOMAIN, subject))
+        .join(derive_identity_component(SESSION_COMPONENT_DOMAIN, session))
+        .join(format!("{index:020}.hpae"))
+}
+
+fn derive_identity_component(domain: &[u8], value: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(domain);
+    hasher.update((value.len() as u64).to_le_bytes());
+    hasher.update(value.as_bytes());
+    hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
 pub fn open_raw_connection(path: &Path) -> Connection {
     let source = TestKeySource::new(TEST_MASTER_KEY);
     let master_key = source.load_or_create().unwrap();
@@ -106,4 +153,13 @@ pub fn open_raw_connection(path: &Path) -> Connection {
         .pragma_update(None, "foreign_keys", "ON")
         .unwrap();
     connection
+}
+
+pub fn open_test_ledger(path: &Path) -> Ledger {
+    Ledger::open(path, &TestKeySource::new(TEST_MASTER_KEY)).unwrap()
+}
+
+pub fn open_test_field(path: &Path, evidence_root: &Path) -> FieldEvidence {
+    let evidence_root = FieldEvidence::open_evidence_root(evidence_root).unwrap();
+    FieldEvidence::open(path, evidence_root, &TestKeySource::new(TEST_MASTER_KEY)).unwrap()
 }

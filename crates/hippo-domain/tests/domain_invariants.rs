@@ -12,6 +12,23 @@ fn subject_id_rejects_empty_values() {
 }
 
 #[test]
+fn subject_id_preserves_the_task4_nonblank_utf8_contract() {
+    for valid in [
+        "subject007",
+        "老人-01",
+        "subject a",
+        "a/b",
+        "a\\b",
+        ".",
+        "..",
+        "C:drive",
+    ] {
+        assert!(SubjectId::parse(valid).is_ok(), "{valid}");
+    }
+    assert!(SubjectId::parse("a".repeat(1024)).is_ok());
+}
+
+#[test]
 fn withdrawn_consent_never_allows_memory_capture() {
     let state = ConsentState::Withdrawn;
     assert!(!state.allows(ConsentScope::LocalAgentUse));
