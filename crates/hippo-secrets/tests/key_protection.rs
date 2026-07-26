@@ -5,10 +5,10 @@ use std::sync::{Arc, Barrier};
 #[cfg(feature = "test-utils")]
 use hippo_secrets::TestKeySource;
 use hippo_secrets::{
-    DpapiKeySource, KeyPurpose, KeySource, MasterKey, ProtectedBlob, RedactedArtifactStorageKey,
-    RestrictedRawKey, ReviewApprovalStorageKey, derive_key, derive_redacted_artifact_storage_key,
-    derive_restricted_raw_key, derive_review_approval_storage_key, protect_for_current_user,
-    unprotect_for_current_user,
+    DpapiKeySource, KeyPurpose, KeySource, MasterKey, MemoryDatabaseKey, ProtectedBlob,
+    RedactedArtifactStorageKey, RestrictedRawKey, ReviewApprovalStorageKey, derive_key,
+    derive_memory_database_key, derive_redacted_artifact_storage_key, derive_restricted_raw_key,
+    derive_review_approval_storage_key, protect_for_current_user, unprotect_for_current_user,
 };
 
 const MASTER_A: [u8; 32] = [0x11; 32];
@@ -22,6 +22,7 @@ fn hkdf_outputs_are_deterministic_distinct_and_32_bytes() {
     let ledger = derive_key(&master, KeyPurpose::Ledger).unwrap();
     let memory = derive_key(&master, KeyPurpose::Memory).unwrap();
     let evidence = derive_key(&master, KeyPurpose::Evidence).unwrap();
+    let memory_database = derive_memory_database_key(&master).unwrap();
     let restricted_raw = derive_restricted_raw_key(&master).unwrap();
     let artifact_storage = derive_redacted_artifact_storage_key(&master).unwrap();
     let approval_storage = derive_review_approval_storage_key(&master).unwrap();
@@ -38,6 +39,7 @@ fn hkdf_outputs_are_deterministic_distinct_and_32_bytes() {
         ReviewApprovalStorageKey::context(),
         b"hippo-review-approval-storage-v1"
     );
+    assert_eq!(MemoryDatabaseKey::context(), b"hippo-memory-v1");
     assert_eq!(ledger.as_bytes().len(), 32);
     assert_eq!(memory.as_bytes().len(), 32);
     assert_eq!(evidence.as_bytes().len(), 32);
@@ -45,6 +47,8 @@ fn hkdf_outputs_are_deterministic_distinct_and_32_bytes() {
     assert_ne!(ledger, memory);
     assert_ne!(ledger, evidence);
     assert_ne!(memory, evidence);
+    assert_eq!(memory_database.as_bytes(), memory.as_bytes());
+    assert_ne!(memory_database.as_bytes(), ledger.as_bytes());
     assert_ne!(restricted_raw.as_bytes(), ledger.as_bytes());
     assert_ne!(artifact_storage.as_bytes(), restricted_raw.as_bytes());
     assert_ne!(approval_storage.as_bytes(), restricted_raw.as_bytes());
@@ -57,6 +61,10 @@ fn hkdf_outputs_are_deterministic_distinct_and_32_bytes() {
     assert_eq!(
         format!("{approval_storage:?}"),
         "ReviewApprovalStorageKey(REDACTED)"
+    );
+    assert_eq!(
+        format!("{memory_database:?}"),
+        "MemoryDatabaseKey(REDACTED)"
     );
 }
 

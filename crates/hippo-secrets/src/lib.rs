@@ -8,8 +8,8 @@ use thiserror::Error;
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
 pub use derive::{
-    KeyPurpose, derive_key, derive_redacted_artifact_storage_key, derive_restricted_raw_key,
-    derive_review_approval_storage_key,
+    KeyPurpose, derive_key, derive_memory_database_key, derive_redacted_artifact_storage_key,
+    derive_restricted_raw_key, derive_review_approval_storage_key,
 };
 pub use dpapi::{protect_for_current_user, unprotect_for_current_user};
 
@@ -99,6 +99,7 @@ macro_rules! define_purpose_key {
 }
 
 define_purpose_key!(RestrictedRawKey, b"hippo-restricted-raw-v1");
+define_purpose_key!(MemoryDatabaseKey, b"hippo-memory-v1");
 define_purpose_key!(
     RedactedArtifactStorageKey,
     b"hippo-redacted-artifact-storage-v1"

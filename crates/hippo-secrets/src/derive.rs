@@ -3,8 +3,8 @@ use sha2::Sha256;
 use zeroize::Zeroize;
 
 use crate::{
-    DerivedKey, MASTER_KEY_LENGTH, MasterKey, RedactedArtifactStorageKey, RestrictedRawKey,
-    ReviewApprovalStorageKey, SecretError,
+    DerivedKey, MASTER_KEY_LENGTH, MasterKey, MemoryDatabaseKey, RedactedArtifactStorageKey,
+    RestrictedRawKey, ReviewApprovalStorageKey, SecretError,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -47,6 +47,15 @@ pub fn derive_key(master_key: &MasterKey, purpose: KeyPurpose) -> Result<Derived
 pub fn derive_restricted_raw_key(master_key: &MasterKey) -> Result<RestrictedRawKey, SecretError> {
     let mut output = derive_material(master_key, RestrictedRawKey::context())?;
     let key = RestrictedRawKey::new(output);
+    output.zeroize();
+    Ok(key)
+}
+
+pub fn derive_memory_database_key(
+    master_key: &MasterKey,
+) -> Result<MemoryDatabaseKey, SecretError> {
+    let mut output = derive_material(master_key, MemoryDatabaseKey::context())?;
+    let key = MemoryDatabaseKey::new(output);
     output.zeroize();
     Ok(key)
 }

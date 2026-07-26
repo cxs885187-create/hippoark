@@ -332,6 +332,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "hippo-memory"
+version = "1.0.0"
+dependencies = [
+ "chrono",
+ "hippo-domain",
+ "hippo-policy",
+ "hippo-redaction",
+ "hippo-secrets",
+ "rusqlite",
+ "sha2",
+ "tempfile",
+ "thiserror",
+ "unicode-normalization",
+ "uuid",
+]
+
+[[package]]
 name = "hippo-policy"
 version = "1.0.0"
 dependencies = [
