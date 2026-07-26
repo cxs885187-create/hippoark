@@ -7,7 +7,10 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
-pub use derive::{KeyPurpose, derive_key};
+pub use derive::{
+    KeyPurpose, derive_key, derive_redacted_artifact_storage_key, derive_restricted_raw_key,
+    derive_review_approval_storage_key,
+};
 pub use dpapi::{protect_for_current_user, unprotect_for_current_user};
 
 pub const MASTER_KEY_LENGTH: usize = 32;
@@ -67,6 +70,43 @@ impl fmt::Debug for DerivedKey {
         formatter.write_str("DerivedKey(REDACTED)")
     }
 }
+
+macro_rules! define_purpose_key {
+    ($name:ident, $context:literal) => {
+        #[derive(Clone, Eq, PartialEq, Zeroize, ZeroizeOnDrop)]
+        pub struct $name([u8; MASTER_KEY_LENGTH]);
+
+        impl $name {
+            pub const fn context() -> &'static [u8] {
+                $context
+            }
+
+            pub(crate) fn new(bytes: [u8; MASTER_KEY_LENGTH]) -> Self {
+                Self(bytes)
+            }
+
+            pub fn as_bytes(&self) -> &[u8; MASTER_KEY_LENGTH] {
+                &self.0
+            }
+        }
+
+        impl fmt::Debug for $name {
+            fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str(concat!(stringify!($name), "(REDACTED)"))
+            }
+        }
+    };
+}
+
+define_purpose_key!(RestrictedRawKey, b"hippo-restricted-raw-v1");
+define_purpose_key!(
+    RedactedArtifactStorageKey,
+    b"hippo-redacted-artifact-storage-v1"
+);
+define_purpose_key!(
+    ReviewApprovalStorageKey,
+    b"hippo-review-approval-storage-v1"
+);
 
 #[derive(Clone, Eq, PartialEq, Zeroize, ZeroizeOnDrop)]
 pub struct ProtectedBlob(Vec<u8>);

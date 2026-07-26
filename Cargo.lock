@@ -347,6 +347,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "hippo-redaction"
+version = "1.0.0"
+dependencies = [
+ "aes-gcm",
+ "chrono",
+ "getrandom 0.3.4",
+ "hippo-domain",
+ "hippo-secrets",
+ "serde",
+ "serde_json",
+ "sha2",
+ "subtle",
+ "thiserror",
+ "unicode-normalization",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
 name = "hippo-secrets"
 version = "1.0.0"
 dependencies = [

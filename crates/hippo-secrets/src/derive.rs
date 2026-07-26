@@ -2,7 +2,10 @@ use hkdf::Hkdf;
 use sha2::Sha256;
 use zeroize::Zeroize;
 
-use crate::{DerivedKey, MASTER_KEY_LENGTH, MasterKey, SecretError};
+use crate::{
+    DerivedKey, MASTER_KEY_LENGTH, MasterKey, RedactedArtifactStorageKey, RestrictedRawKey,
+    ReviewApprovalStorageKey, SecretError,
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum KeyPurpose {
@@ -35,11 +38,44 @@ impl TryFrom<&str> for KeyPurpose {
 }
 
 pub fn derive_key(master_key: &MasterKey, purpose: KeyPurpose) -> Result<DerivedKey, SecretError> {
-    let hkdf = Hkdf::<Sha256>::new(None, master_key.as_bytes());
-    let mut output = [0_u8; MASTER_KEY_LENGTH];
-    hkdf.expand(purpose.context(), &mut output)
-        .map_err(|_| SecretError::InvalidPurpose)?;
+    let mut output = derive_material(master_key, purpose.context())?;
     let derived_key = DerivedKey::new(output);
     output.zeroize();
     Ok(derived_key)
+}
+
+pub fn derive_restricted_raw_key(master_key: &MasterKey) -> Result<RestrictedRawKey, SecretError> {
+    let mut output = derive_material(master_key, RestrictedRawKey::context())?;
+    let key = RestrictedRawKey::new(output);
+    output.zeroize();
+    Ok(key)
+}
+
+pub fn derive_redacted_artifact_storage_key(
+    master_key: &MasterKey,
+) -> Result<RedactedArtifactStorageKey, SecretError> {
+    let mut output = derive_material(master_key, RedactedArtifactStorageKey::context())?;
+    let key = RedactedArtifactStorageKey::new(output);
+    output.zeroize();
+    Ok(key)
+}
+
+pub fn derive_review_approval_storage_key(
+    master_key: &MasterKey,
+) -> Result<ReviewApprovalStorageKey, SecretError> {
+    let mut output = derive_material(master_key, ReviewApprovalStorageKey::context())?;
+    let key = ReviewApprovalStorageKey::new(output);
+    output.zeroize();
+    Ok(key)
+}
+
+fn derive_material(
+    master_key: &MasterKey,
+    context: &[u8],
+) -> Result<[u8; MASTER_KEY_LENGTH], SecretError> {
+    let hkdf = Hkdf::<Sha256>::new(None, master_key.as_bytes());
+    let mut output = [0_u8; MASTER_KEY_LENGTH];
+    hkdf.expand(context, &mut output)
+        .map_err(|_| SecretError::InvalidPurpose)?;
+    Ok(output)
 }
