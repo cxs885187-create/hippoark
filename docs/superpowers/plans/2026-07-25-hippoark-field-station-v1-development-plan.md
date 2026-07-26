@@ -622,12 +622,14 @@ pub struct PolicyDecision {
     pub decision_id: String,
     pub effect: Effect,
     pub reason_code: String,
-    pub consent_version: i64,
+    pub consent_version: Option<i64>,
     pub evaluated_at: chrono::DateTime<chrono::Utc>,
 }
 ```
 
 每次 Tool 调用和 Agent 发言都必须携带通过的 `decision_id`。Decision 与请求中的 `subject_id`、`session_id`、`action` 不一致时拒绝复用。
+
+> 规格复审说明：`PolicyDecision.consent_version` 从计划中的必填整数收紧为可选正整数。只有成功读取可信同意快照时才记录 `Some(actual)`；在读取前即拒绝或同意 provider 不可用时记录 `None`（JSON `null`），禁止使用 `0`、`1` 等哨兵冒充真实版本。可执行 permit 的内部绑定仍必须携带真实正版本。
 
 - [ ] **Step 4: 实现 fail-closed 行为**
 
