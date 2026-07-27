@@ -6,9 +6,66 @@ use hippo_memory::MemoryDatabase;
 use hippo_secrets::{KeyPurpose, KeySource, TestKeySource, derive_key};
 use rusqlite::ffi;
 use support::{
-    SyntheticMemoryAuthority, TEST_MASTER_KEY, TestMemory, open_raw_connection_with_bytes,
-    open_raw_memory_connection,
+    SyntheticMemoryAuthority, TEST_MASTER_KEY, TestMemory, create_v1_memory_database,
+    open_raw_connection_with_bytes, open_raw_memory_connection,
 };
+
+#[test]
+fn fresh_database_has_the_complete_v2_retrieval_schema() {
+    let memory = TestMemory::new();
+    let connection = open_raw_memory_connection(memory.path());
+    let user_version: i64 = connection
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    let versions = connection
+        .prepare("SELECT version FROM schema_migrations ORDER BY version")
+        .unwrap()
+        .query_map([], |row| row.get::<_, i64>(0))
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    let fts_table: i64 = connection
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_schema
+             WHERE type = 'table' AND name = 'memory_l1_fts'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+
+    assert_eq!(user_version, 2);
+    assert_eq!(versions, vec![1, 2]);
+    assert_eq!(fts_table, 1);
+}
+
+#[test]
+fn existing_encrypted_v1_database_upgrades_in_place_to_v2() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("memory.db");
+    create_v1_memory_database(&path);
+
+    MemoryDatabase::open(
+        &path,
+        &TestKeySource::new(TEST_MASTER_KEY),
+        std::sync::Arc::new(SyntheticMemoryAuthority::default()),
+    )
+    .unwrap();
+
+    let connection = open_raw_memory_connection(&path);
+    assert_eq!(
+        connection
+            .pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
+            .unwrap(),
+        2
+    );
+    assert_eq!(
+        connection
+            .query_row("SELECT COUNT(*) FROM schema_migrations", [], |row| row
+                .get::<_, i64>(0),)
+            .unwrap(),
+        2
+    );
+}
 
 #[test]
 fn memory_database_is_encrypted_and_ledger_key_cannot_open_it() {
@@ -94,7 +151,7 @@ fn future_schema_checksum_drift_and_missing_required_objects_are_rejected() {
     let connection = open_raw_memory_connection(memory.path());
     connection
         .execute(
-            "UPDATE schema_migrations SET version = 99 WHERE version = 1",
+            "UPDATE schema_migrations SET version = 99 WHERE version = 2",
             [],
         )
         .unwrap();

@@ -28,11 +28,15 @@
 //! ```
 
 mod connection;
+mod embedding;
+mod fts;
 mod l0;
 mod l1;
 // Task 11 consumes this private deletion capability through its retraction transaction.
 #[allow(dead_code)]
 mod purge;
+mod rank;
+mod retrieval;
 mod schema;
 mod source_link;
 
@@ -48,10 +52,23 @@ use rusqlite::TransactionBehavior;
 use thiserror::Error;
 use uuid::Uuid;
 
+pub use embedding::{
+    EmbeddingIndexState, EmbeddingProvider, EmbeddingProviderBinding, EmbeddingProviderError,
+    EmbeddingRecord, MAX_EMBEDDING_DIMENSION, MAX_EMBEDDING_MODEL_ID_BYTES,
+    MemoryEmbeddingAuthority, MemoryEmbeddingAuthorityError, MemoryEmbeddingGrant,
+    MemoryEmbeddingLease, MemoryEmbeddingOperation, MemoryEmbeddingRequest,
+};
+pub use fts::MAX_SEARCH_QUERY_BYTES;
 pub use l0::L0TurnRecord;
 pub use l1::{
     AuthorizationScope, L1AtomInput, L1AtomRecord, L1AtomType, MAX_ATOM_CONTENT_BYTES,
     ReviewStatus, Sensitivity,
+};
+pub use rank::ScoreBreakdown;
+pub use retrieval::{
+    MAX_SEARCH_TOP_K, MemoryRetrievalAuthority, MemoryRetrievalAuthorityError,
+    MemoryRetrievalLease, MemorySearchGrant, RecallReason, SearchHit, SearchProvenance,
+    SearchPurpose, SearchRequest, SearchResponse, SearchTask, SemanticStatus,
 };
 pub use source_link::SourceSpan;
 
@@ -85,6 +102,30 @@ pub enum MemoryError {
     InvalidSource,
     #[error("subject-scoped memory record was not found")]
     NotFound,
+    #[error("memory retrieval authority is unavailable")]
+    RetrievalAuthorizationUnavailable,
+    #[error("memory retrieval is not authorized")]
+    RetrievalAuthorizationDenied,
+    #[error("memory retrieval authorization binding is invalid")]
+    InvalidRetrievalAuthorization,
+    #[error("memory embedding index requires a full rebuild")]
+    EmbeddingRebuildRequired,
+    #[error("memory embedding authority is unavailable")]
+    EmbeddingAuthorizationUnavailable,
+    #[error("memory embedding operation is not authorized")]
+    EmbeddingAuthorizationDenied,
+    #[error("memory embedding authorization binding is invalid")]
+    InvalidEmbeddingAuthorization,
+    #[error("memory embedding provider is unavailable")]
+    EmbeddingProviderUnavailable,
+    #[error("memory embedding provider failed")]
+    EmbeddingProviderFailed,
+    #[error("memory atom is not eligible for embedding")]
+    EmbeddingAtomIneligible,
+    #[error("memory embedding rebuild is already in progress")]
+    EmbeddingRebuildInProgress,
+    #[error("memory embedding rebuild is incomplete")]
+    EmbeddingRebuildIncomplete,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Error, PartialEq)]
@@ -103,6 +144,26 @@ impl From<MemoryAuthorityError> for MemoryError {
             MemoryAuthorityError::Unavailable => Self::AuthorizationUnavailable,
             MemoryAuthorityError::Denied => Self::AuthorizationDenied,
             MemoryAuthorityError::InvalidState => Self::InvalidAuthorization,
+        }
+    }
+}
+
+impl From<MemoryRetrievalAuthorityError> for MemoryError {
+    fn from(error: MemoryRetrievalAuthorityError) -> Self {
+        match error {
+            MemoryRetrievalAuthorityError::Unavailable => Self::RetrievalAuthorizationUnavailable,
+            MemoryRetrievalAuthorityError::Denied => Self::RetrievalAuthorizationDenied,
+            MemoryRetrievalAuthorityError::InvalidState => Self::InvalidRetrievalAuthorization,
+        }
+    }
+}
+
+impl From<MemoryEmbeddingAuthorityError> for MemoryError {
+    fn from(error: MemoryEmbeddingAuthorityError) -> Self {
+        match error {
+            MemoryEmbeddingAuthorityError::Unavailable => Self::EmbeddingAuthorizationUnavailable,
+            MemoryEmbeddingAuthorityError::Denied => Self::EmbeddingAuthorizationDenied,
+            MemoryEmbeddingAuthorityError::InvalidState => Self::InvalidEmbeddingAuthorization,
         }
     }
 }
@@ -282,6 +343,9 @@ pub struct MemoryDatabase {
     path: PathBuf,
     key: MemoryDatabaseKey,
     authority: Arc<dyn MemoryCaptureAuthority>,
+    retrieval_authority: Arc<dyn MemoryRetrievalAuthority>,
+    embedding_authority: Arc<dyn MemoryEmbeddingAuthority>,
+    embedding_provider: Option<EmbeddingProviderBinding>,
 }
 
 impl MemoryDatabase {
@@ -290,11 +354,70 @@ impl MemoryDatabase {
         source: &impl KeySource,
         authority: Arc<dyn MemoryCaptureAuthority>,
     ) -> Result<Self, MemoryError> {
+        Self::open_with_components(
+            path,
+            source,
+            authority,
+            Arc::new(retrieval::DenyRetrievalAuthority),
+            Arc::new(embedding::DenyEmbeddingAuthority),
+            None,
+        )
+    }
+
+    pub fn open_with_authorities(
+        path: impl AsRef<Path>,
+        source: &impl KeySource,
+        authority: Arc<dyn MemoryCaptureAuthority>,
+        retrieval_authority: Arc<dyn MemoryRetrievalAuthority>,
+    ) -> Result<Self, MemoryError> {
+        Self::open_with_components(
+            path,
+            source,
+            authority,
+            retrieval_authority,
+            Arc::new(embedding::DenyEmbeddingAuthority),
+            None,
+        )
+    }
+
+    pub fn open_with_components(
+        path: impl AsRef<Path>,
+        source: &impl KeySource,
+        authority: Arc<dyn MemoryCaptureAuthority>,
+        retrieval_authority: Arc<dyn MemoryRetrievalAuthority>,
+        embedding_authority: Arc<dyn MemoryEmbeddingAuthority>,
+        embedding_provider: Option<Arc<dyn EmbeddingProvider>>,
+    ) -> Result<Self, MemoryError> {
+        Self::open_with_embedding_binding_components(
+            path,
+            source,
+            authority,
+            retrieval_authority,
+            embedding_authority,
+            embedding_provider.map(EmbeddingProviderBinding::external),
+        )
+    }
+
+    pub fn open_with_embedding_binding_components(
+        path: impl AsRef<Path>,
+        source: &impl KeySource,
+        authority: Arc<dyn MemoryCaptureAuthority>,
+        retrieval_authority: Arc<dyn MemoryRetrievalAuthority>,
+        embedding_authority: Arc<dyn MemoryEmbeddingAuthority>,
+        embedding_provider: Option<EmbeddingProviderBinding>,
+    ) -> Result<Self, MemoryError> {
         let master = source
             .load_or_create()
             .map_err(|_| MemoryError::KeyUnavailable)?;
         let key = derive_memory_database_key(&master).map_err(|_| MemoryError::KeyUnavailable)?;
-        Self::open_with_key(path, key, authority)
+        Self::open_with_key_and_embedding_binding_components(
+            path,
+            key,
+            authority,
+            retrieval_authority,
+            embedding_authority,
+            embedding_provider,
+        )
     }
 
     pub fn open_with_key(
@@ -302,10 +425,65 @@ impl MemoryDatabase {
         key: MemoryDatabaseKey,
         authority: Arc<dyn MemoryCaptureAuthority>,
     ) -> Result<Self, MemoryError> {
+        Self::open_with_key_and_components(
+            path,
+            key,
+            authority,
+            Arc::new(retrieval::DenyRetrievalAuthority),
+            Arc::new(embedding::DenyEmbeddingAuthority),
+            None,
+        )
+    }
+
+    pub fn open_with_key_and_authorities(
+        path: impl AsRef<Path>,
+        key: MemoryDatabaseKey,
+        authority: Arc<dyn MemoryCaptureAuthority>,
+        retrieval_authority: Arc<dyn MemoryRetrievalAuthority>,
+    ) -> Result<Self, MemoryError> {
+        Self::open_with_key_and_components(
+            path,
+            key,
+            authority,
+            retrieval_authority,
+            Arc::new(embedding::DenyEmbeddingAuthority),
+            None,
+        )
+    }
+
+    pub fn open_with_key_and_components(
+        path: impl AsRef<Path>,
+        key: MemoryDatabaseKey,
+        authority: Arc<dyn MemoryCaptureAuthority>,
+        retrieval_authority: Arc<dyn MemoryRetrievalAuthority>,
+        embedding_authority: Arc<dyn MemoryEmbeddingAuthority>,
+        embedding_provider: Option<Arc<dyn EmbeddingProvider>>,
+    ) -> Result<Self, MemoryError> {
+        Self::open_with_key_and_embedding_binding_components(
+            path,
+            key,
+            authority,
+            retrieval_authority,
+            embedding_authority,
+            embedding_provider.map(EmbeddingProviderBinding::external),
+        )
+    }
+
+    pub fn open_with_key_and_embedding_binding_components(
+        path: impl AsRef<Path>,
+        key: MemoryDatabaseKey,
+        authority: Arc<dyn MemoryCaptureAuthority>,
+        retrieval_authority: Arc<dyn MemoryRetrievalAuthority>,
+        embedding_authority: Arc<dyn MemoryEmbeddingAuthority>,
+        embedding_provider: Option<EmbeddingProviderBinding>,
+    ) -> Result<Self, MemoryError> {
         let database = Self {
             path: path.as_ref().to_path_buf(),
             key,
             authority,
+            retrieval_authority,
+            embedding_authority,
+            embedding_provider,
         };
         drop(connection::open_and_validate(
             &database.path,
@@ -372,6 +550,116 @@ impl MemoryDatabase {
             &connection::connect_ready(&self.path, &self.key)?,
             subject_id,
         )
+    }
+
+    pub fn search(&self, request: &SearchRequest) -> Result<SearchResponse, MemoryError> {
+        let lease = self
+            .retrieval_authority
+            .acquire_retrieval_lease(request)
+            .map_err(MemoryError::from)?;
+        let mut connection = connection::connect_ready(&self.path, &self.key)?;
+        let result = retrieval::search(
+            &mut connection,
+            request,
+            lease.grant(),
+            self.embedding_provider.as_ref(),
+        );
+        drop(lease);
+        result
+    }
+
+    pub fn begin_embedding_rebuild(
+        &self,
+        request: &MemoryEmbeddingRequest,
+    ) -> Result<EmbeddingIndexState, MemoryError> {
+        let provider_binding = self
+            .embedding_provider
+            .as_ref()
+            .ok_or(MemoryError::EmbeddingProviderUnavailable)?;
+        let lease = self
+            .embedding_authority
+            .acquire_embedding_lease(request)
+            .map_err(MemoryError::from)?;
+        let mut connection = connection::connect_ready(&self.path, &self.key)?;
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|_| MemoryError::Database)?;
+        let state = embedding::begin_rebuild(
+            &transaction,
+            request,
+            lease.grant(),
+            provider_binding.provider(),
+        )?;
+        transaction.commit().map_err(|_| MemoryError::Database)?;
+        drop(lease);
+        Ok(state)
+    }
+
+    pub fn index_atom_embedding(
+        &self,
+        request: &MemoryEmbeddingRequest,
+    ) -> Result<EmbeddingRecord, MemoryError> {
+        let provider_binding = self
+            .embedding_provider
+            .as_ref()
+            .ok_or(MemoryError::EmbeddingProviderUnavailable)?;
+        let lease = self
+            .embedding_authority
+            .acquire_embedding_lease(request)
+            .map_err(MemoryError::from)?;
+        let connection = connection::connect_ready(&self.path, &self.key)?;
+        let prepared =
+            embedding::prepare_index_atom(&connection, request, lease.grant(), provider_binding)?;
+        drop(connection);
+        let record = match prepared {
+            embedding::PreparedIndexAtom::Replay(record) => record,
+            embedding::PreparedIndexAtom::Pending {
+                generation,
+                content_sha256,
+                values,
+            } => {
+                let mut connection = connection::connect_ready(&self.path, &self.key)?;
+                let transaction = connection
+                    .transaction_with_behavior(TransactionBehavior::Immediate)
+                    .map_err(|_| MemoryError::Database)?;
+                let record = embedding::commit_index_atom(
+                    &transaction,
+                    request,
+                    lease.grant(),
+                    provider_binding,
+                    generation,
+                    &content_sha256,
+                    &values,
+                )?;
+                transaction.commit().map_err(|_| MemoryError::Database)?;
+                record
+            }
+        };
+        drop(lease);
+        Ok(record)
+    }
+
+    pub fn complete_embedding_rebuild(
+        &self,
+        request: &MemoryEmbeddingRequest,
+    ) -> Result<EmbeddingIndexState, MemoryError> {
+        let provider_binding = self
+            .embedding_provider
+            .as_ref()
+            .ok_or(MemoryError::EmbeddingProviderUnavailable)?;
+        let lease = self
+            .embedding_authority
+            .acquire_embedding_lease(request)
+            .map_err(MemoryError::from)?;
+        let mut connection = connection::connect_ready(&self.path, &self.key)?;
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|_| MemoryError::Database)?;
+        let state =
+            embedding::complete_rebuild(&transaction, request, lease.grant(), provider_binding)?;
+        transaction.commit().map_err(|_| MemoryError::Database)?;
+        drop(lease);
+        Ok(state)
     }
 }
 

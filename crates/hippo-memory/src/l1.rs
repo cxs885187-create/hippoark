@@ -17,7 +17,7 @@ macro_rules! string_enum {
             pub const fn as_str(self) -> &'static str {
                 match self { $(Self::$variant => $value),+ }
             }
-            fn parse(value: &str) -> Option<Self> {
+            pub(crate) fn parse(value: &str) -> Option<Self> {
                 match value { $($value => Some(Self::$variant),)+ _ => None }
             }
         }
@@ -75,6 +75,7 @@ pub struct L1AtomInput {
     conflict_group_id: Option<Uuid>,
     created_by_run_id: Uuid,
     source: SourceSpan,
+    expires_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 impl L1AtomInput {
@@ -102,7 +103,13 @@ impl L1AtomInput {
             conflict_group_id,
             created_by_run_id,
             source,
+            expires_at: None,
         }
+    }
+
+    pub fn with_expiration(mut self, expires_at: chrono::DateTime<chrono::Utc>) -> Self {
+        self.expires_at = Some(expires_at);
+        self
     }
 }
 
@@ -251,8 +258,8 @@ pub(crate) fn capture(
             "INSERT INTO memory_l1_atoms(
                 atom_id, subject_id, l0_id, atom_type, content, confidence, importance,
                 sensitivity, authorization_scope, review_status, conflict_group_id,
-                created_by_run_id, request_id, payload_sha256, created_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                created_by_run_id, request_id, payload_sha256, created_at, expires_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
             params![
                 atom_id.to_string(),
                 subject_id.as_str(),
@@ -269,6 +276,7 @@ pub(crate) fn capture(
                 request_id.to_string(),
                 payload_digest,
                 created_at,
+                input.expires_at.map(|value| value.to_rfc3339()),
             ],
         )
         .map_err(map_write_error)?;
@@ -428,6 +436,10 @@ fn atom_payload_digest(
     update(&mut hasher, input.source.source_segment_id().as_bytes());
     update(&mut hasher, &input.source.start_byte().to_be_bytes());
     update(&mut hasher, &input.source.end_byte().to_be_bytes());
+    match input.expires_at {
+        Some(value) => update(&mut hasher, value.to_rfc3339().as_bytes()),
+        None => update(&mut hasher, &[]),
+    }
     crate::schema::hex(&hasher.finalize())
 }
 

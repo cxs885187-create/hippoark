@@ -3,8 +3,11 @@ use sha2::{Digest, Sha256};
 
 use crate::MemoryError;
 
-const MIGRATION_VERSION: i64 = 1;
-const MIGRATION: &str = include_str!("../migrations/0001_memory.sql");
+const LATEST_MIGRATION_VERSION: i64 = 2;
+const MIGRATIONS: &[(i64, &str)] = &[
+    (1, include_str!("../migrations/0001_memory.sql")),
+    (2, include_str!("../migrations/0002_retrieval.sql")),
+];
 const MIGRATION_TABLE: &str = "CREATE TABLE IF NOT EXISTS schema_migrations (
     version INTEGER NOT NULL PRIMARY KEY,
     checksum TEXT NOT NULL,
@@ -19,26 +22,37 @@ pub(crate) fn apply(connection: &mut Connection) -> Result<(), MemoryError> {
         .execute_batch(MIGRATION_TABLE)
         .map_err(|_| MemoryError::Migration)?;
     let applied = read_applied(&transaction)?;
-    match applied.as_slice() {
-        [] => {
-            transaction
-                .execute_batch(MIGRATION)
-                .map_err(|_| MemoryError::Migration)?;
-            transaction
-                .execute(
-                    "INSERT INTO schema_migrations(version, checksum, applied_at) VALUES (?1, ?2, ?3)",
-                    params![MIGRATION_VERSION, checksum(MIGRATION), chrono::Utc::now().to_rfc3339()],
-                )
-                .map_err(|_| MemoryError::Migration)?;
-        }
-        [(version, stored_checksum)]
-            if *version == MIGRATION_VERSION && stored_checksum == &checksum(MIGRATION) => {}
-        _ => return Err(MemoryError::Migration),
+    if applied.len() > MIGRATIONS.len()
+        || applied.iter().zip(MIGRATIONS).any(
+            |((stored_version, stored_checksum), (compiled_version, source))| {
+                stored_version != compiled_version || stored_checksum != &checksum(source)
+            },
+        )
+    {
+        return Err(MemoryError::Migration);
     }
     let user_version: i64 = transaction
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .map_err(|_| MemoryError::Migration)?;
-    if user_version != MIGRATION_VERSION
+    let expected_applied_version = applied.last().map_or(0, |(version, _)| *version);
+    if user_version != expected_applied_version {
+        return Err(MemoryError::Migration);
+    }
+    for (version, source) in MIGRATIONS.iter().skip(applied.len()) {
+        transaction
+            .execute_batch(source)
+            .map_err(|_| MemoryError::Migration)?;
+        transaction
+            .execute(
+                "INSERT INTO schema_migrations(version, checksum, applied_at) VALUES (?1, ?2, ?3)",
+                params![version, checksum(source), chrono::Utc::now().to_rfc3339()],
+            )
+            .map_err(|_| MemoryError::Migration)?;
+    }
+    let user_version: i64 = transaction
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .map_err(|_| MemoryError::Migration)?;
+    if user_version != LATEST_MIGRATION_VERSION
         || database_fingerprint(&transaction)? != compiled_fingerprint()?
     {
         return Err(MemoryError::Migration);
@@ -62,9 +76,11 @@ fn compiled_fingerprint() -> Result<[u8; 32], MemoryError> {
     reference
         .execute_batch(MIGRATION_TABLE)
         .map_err(|_| MemoryError::Migration)?;
-    reference
-        .execute_batch(MIGRATION)
-        .map_err(|_| MemoryError::Migration)?;
+    for (_, source) in MIGRATIONS {
+        reference
+            .execute_batch(source)
+            .map_err(|_| MemoryError::Migration)?;
+    }
     database_fingerprint(&reference)
 }
 

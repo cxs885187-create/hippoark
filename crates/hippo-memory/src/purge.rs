@@ -8,13 +8,26 @@ use crate::{MemoryError, map_write_error, schema, validate_subject};
 const MAX_REASON_CODE_BYTES: usize = 64;
 const TARGET_KIND: &str = "l0_turn";
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Eq, PartialEq)]
 pub(crate) struct PurgeReceipt {
     tombstone_id: Uuid,
     subject_id: SubjectId,
     l0_id: Uuid,
     request_id: Uuid,
     reason_code: String,
+}
+
+impl std::fmt::Debug for PurgeReceipt {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("PurgeReceipt")
+            .field("tombstone_id", &"REDACTED")
+            .field("subject_id", &"REDACTED")
+            .field("l0_id", &"REDACTED")
+            .field("request_id", &"REDACTED")
+            .field("reason_code", &self.reason_code)
+            .finish()
+    }
 }
 
 pub(crate) fn purge_l0(
@@ -83,6 +96,14 @@ pub(crate) fn purge_l0(
                 payload_digest,
                 chrono::Utc::now().to_rfc3339(),
             ],
+        )
+        .map_err(map_write_error)?;
+    transaction
+        .execute(
+            "DELETE FROM memory_embeddings WHERE subject_id = ?1 AND atom_id IN (
+                SELECT atom_id FROM memory_l1_atoms WHERE subject_id = ?1 AND l0_id = ?2
+             )",
+            params![subject_id.as_str(), l0_id.to_string()],
         )
         .map_err(map_write_error)?;
     transaction
@@ -259,6 +280,41 @@ mod tests {
                 ],
             )
             .unwrap();
+        let embedding_id = Uuid::new_v4();
+        let embedding_request_id = Uuid::new_v4();
+        connection
+            .execute(
+                "INSERT INTO memory_embeddings(
+                    embedding_id, subject_id, atom_id, model_id, vector, request_id,
+                    payload_sha256, created_at, dimension, generation
+                 ) VALUES (?1, ?2, ?3, 'synthetic-local-v1', ?4, ?5, ?6, ?7, 2, 1)",
+                params![
+                    embedding_id.to_string(),
+                    subject_id.as_str(),
+                    atom_id.to_string(),
+                    [0_u8; 8].as_slice(),
+                    embedding_request_id.to_string(),
+                    "d".repeat(64),
+                    chrono::Utc::now().to_rfc3339(),
+                ],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO memory_embedding_requests(
+                    request_id, embedding_id, subject_id, atom_id, model_id, dimension,
+                    generation, payload_sha256, created_at
+                 ) VALUES (?1, ?2, ?3, ?4, 'synthetic-local-v1', 2, 1, ?5, ?6)",
+                params![
+                    embedding_request_id.to_string(),
+                    embedding_id.to_string(),
+                    subject_id.as_str(),
+                    atom_id.to_string(),
+                    "d".repeat(64),
+                    chrono::Utc::now().to_rfc3339(),
+                ],
+            )
+            .unwrap();
         (connection, subject_id, l0_id)
     }
 
@@ -268,6 +324,9 @@ mod tests {
             "memory_l1_atoms" => "SELECT COUNT(*) FROM memory_l1_atoms",
             "memory_source_links" => "SELECT COUNT(*) FROM memory_source_links",
             "memory_tombstones" => "SELECT COUNT(*) FROM memory_tombstones",
+            "memory_embeddings" => "SELECT COUNT(*) FROM memory_embeddings",
+            "memory_embedding_requests" => "SELECT COUNT(*) FROM memory_embedding_requests",
+            "memory_l1_fts" => "SELECT COUNT(*) FROM memory_l1_fts",
             _ => panic!("unexpected test table"),
         };
         connection
@@ -296,10 +355,17 @@ mod tests {
         assert_eq!(receipt.subject_id, subject_id);
         assert_eq!(receipt.l0_id, l0_id);
         assert_eq!(receipt.request_id, request_id);
+        let receipt_debug = format!("{receipt:?}");
+        assert!(!receipt_debug.contains(subject_id.as_str()));
+        assert!(!receipt_debug.contains(&l0_id.to_string()));
+        assert!(!receipt_debug.contains(&request_id.to_string()));
         assert_eq!(count(&connection, "memory_source_links"), 0);
+        assert_eq!(count(&connection, "memory_embeddings"), 0);
+        assert_eq!(count(&connection, "memory_l1_fts"), 0);
         assert_eq!(count(&connection, "memory_l1_atoms"), 0);
         assert_eq!(count(&connection, "memory_l0_turns"), 0);
         assert_eq!(count(&connection, "memory_tombstones"), 1);
+        assert_eq!(count(&connection, "memory_embedding_requests"), 1);
         let tombstone = connection
             .query_row(
                 "SELECT target_kind, target_id, reason_code FROM memory_tombstones",
@@ -467,6 +533,8 @@ mod tests {
 
         assert_eq!(count(&connection, "memory_tombstones"), 0);
         assert_eq!(count(&connection, "memory_source_links"), 1);
+        assert_eq!(count(&connection, "memory_embeddings"), 1);
+        assert_eq!(count(&connection, "memory_l1_fts"), 1);
         assert_eq!(count(&connection, "memory_l1_atoms"), 1);
         assert_eq!(count(&connection, "memory_l0_turns"), 1);
     }

@@ -2,12 +2,16 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock, RwLockReadGuard};
 
 use hippo_domain::SubjectId;
 use hippo_memory::{
-    MemoryCaptureAuthority, MemoryCaptureAuthorization, MemoryCaptureLease, MemoryCaptureRequest,
-    MemoryDatabase, MemoryError, SourceSpan,
+    AuthorizationScope, EmbeddingProvider, EmbeddingProviderBinding, L1AtomInput, L1AtomRecord,
+    L1AtomType, MemoryCaptureAuthority, MemoryCaptureAuthorization, MemoryCaptureLease,
+    MemoryCaptureRequest, MemoryDatabase, MemoryEmbeddingAuthority, MemoryEmbeddingAuthorityError,
+    MemoryEmbeddingGrant, MemoryEmbeddingLease, MemoryEmbeddingRequest, MemoryError,
+    MemoryRetrievalAuthority, MemoryRetrievalAuthorityError, MemoryRetrievalLease,
+    MemorySearchGrant, ReviewStatus, SearchRequest, Sensitivity, SourceSpan,
 };
 use hippo_policy::ConsentVersion;
 use hippo_redaction::{
@@ -35,24 +39,45 @@ pub struct TestMemory {
     _directory: tempfile::TempDir,
     path: PathBuf,
     authority: Arc<SyntheticMemoryAuthority>,
+    retrieval_authority: Arc<SyntheticRetrievalAuthority>,
+    embedding_authority: Arc<SyntheticEmbeddingAuthority>,
     database: MemoryDatabase,
 }
 
 impl TestMemory {
     pub fn new() -> Self {
+        Self::with_embedding_binding(None)
+    }
+
+    pub fn new_with_embedding_provider(provider: Arc<dyn EmbeddingProvider>) -> Self {
+        Self::with_embedding_binding(Some(EmbeddingProviderBinding::external(provider)))
+    }
+
+    pub fn new_with_trusted_local_embedding_provider(provider: Arc<dyn EmbeddingProvider>) -> Self {
+        Self::with_embedding_binding(Some(EmbeddingProviderBinding::trusted_local(provider)))
+    }
+
+    fn with_embedding_binding(provider: Option<EmbeddingProviderBinding>) -> Self {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("memory.db");
         let authority = Arc::new(SyntheticMemoryAuthority::default());
-        let database = MemoryDatabase::open(
+        let retrieval_authority = Arc::new(SyntheticRetrievalAuthority::default());
+        let embedding_authority = Arc::new(SyntheticEmbeddingAuthority::default());
+        let database = MemoryDatabase::open_with_embedding_binding_components(
             &path,
             &TestKeySource::new(TEST_MASTER_KEY),
             authority.clone(),
+            retrieval_authority.clone(),
+            embedding_authority.clone(),
+            provider,
         )
         .unwrap();
         Self {
             _directory: directory,
             path,
             authority,
+            retrieval_authority,
+            embedding_authority,
             database,
         }
     }
@@ -69,12 +94,174 @@ impl TestMemory {
         &self.authority
     }
 
+    pub fn retrieval_authority(&self) -> &SyntheticRetrievalAuthority {
+        &self.retrieval_authority
+    }
+
+    pub fn embedding_authority(&self) -> &SyntheticEmbeddingAuthority {
+        &self.embedding_authority
+    }
+
     pub fn reopen(&self) -> Result<MemoryDatabase, MemoryError> {
-        MemoryDatabase::open(
+        MemoryDatabase::open_with_components(
             &self.path,
             &TestKeySource::new(TEST_MASTER_KEY),
             self.authority.clone(),
+            self.retrieval_authority.clone(),
+            self.embedding_authority.clone(),
+            None,
         )
+    }
+
+    pub fn reopen_with_embedding_provider(
+        &self,
+        provider: Arc<dyn EmbeddingProvider>,
+    ) -> Result<MemoryDatabase, MemoryError> {
+        MemoryDatabase::open_with_components(
+            &self.path,
+            &TestKeySource::new(TEST_MASTER_KEY),
+            self.authority.clone(),
+            self.retrieval_authority.clone(),
+            self.embedding_authority.clone(),
+            Some(provider),
+        )
+    }
+
+    pub fn reopen_with_trusted_local_embedding_provider(
+        &self,
+        provider: Arc<dyn EmbeddingProvider>,
+    ) -> Result<MemoryDatabase, MemoryError> {
+        MemoryDatabase::open_with_embedding_binding_components(
+            &self.path,
+            &TestKeySource::new(TEST_MASTER_KEY),
+            self.authority.clone(),
+            self.retrieval_authority.clone(),
+            self.embedding_authority.clone(),
+            Some(EmbeddingProviderBinding::trusted_local(provider)),
+        )
+    }
+}
+
+#[derive(Default)]
+pub struct SyntheticEmbeddingAuthority {
+    allowed: Mutex<HashMap<Uuid, (MemoryEmbeddingRequest, MemoryEmbeddingGrant)>>,
+    lifecycle: RwLock<()>,
+}
+
+impl SyntheticEmbeddingAuthority {
+    pub fn allow(&self, request: &MemoryEmbeddingRequest) {
+        let grant = MemoryEmbeddingGrant::new(request);
+        let mut allowed = self.allowed.lock().unwrap();
+        assert!(
+            allowed
+                .get(&request.request_id())
+                .is_none_or(|(stored_request, stored_grant)| {
+                    stored_request == request && stored_grant == &grant
+                }),
+            "synthetic embedding request was configured with conflicting bindings"
+        );
+        allowed.insert(request.request_id(), (request.clone(), grant));
+    }
+
+    pub fn try_revoke(&self, request_id: Uuid) -> bool {
+        let Ok(_lifecycle) = self.lifecycle.try_write() else {
+            return false;
+        };
+        self.allowed.lock().unwrap().remove(&request_id);
+        true
+    }
+}
+
+struct SyntheticEmbeddingLease<'a> {
+    _lifecycle: RwLockReadGuard<'a, ()>,
+    grant: MemoryEmbeddingGrant,
+}
+
+impl MemoryEmbeddingLease for SyntheticEmbeddingLease<'_> {
+    fn grant(&self) -> &MemoryEmbeddingGrant {
+        &self.grant
+    }
+}
+
+impl MemoryEmbeddingAuthority for SyntheticEmbeddingAuthority {
+    fn acquire_embedding_lease<'a>(
+        &'a self,
+        request: &MemoryEmbeddingRequest,
+    ) -> Result<Box<dyn MemoryEmbeddingLease + 'a>, MemoryEmbeddingAuthorityError> {
+        let lifecycle = self
+            .lifecycle
+            .read()
+            .map_err(|_| MemoryEmbeddingAuthorityError::InvalidState)?;
+        let allowed = self.allowed.lock().unwrap();
+        let (stored_request, grant) = allowed
+            .get(&request.request_id())
+            .ok_or(MemoryEmbeddingAuthorityError::Unavailable)?;
+        if stored_request != request {
+            return Err(MemoryEmbeddingAuthorityError::Denied);
+        }
+        let grant = grant.clone();
+        drop(allowed);
+        Ok(Box::new(SyntheticEmbeddingLease {
+            _lifecycle: lifecycle,
+            grant,
+        }))
+    }
+}
+
+#[derive(Default)]
+pub struct SyntheticRetrievalAuthority {
+    allowed: Mutex<HashMap<Uuid, (SearchRequest, MemorySearchGrant)>>,
+}
+
+impl SyntheticRetrievalAuthority {
+    pub fn allow(
+        &self,
+        request: &SearchRequest,
+        scopes: impl IntoIterator<Item = AuthorizationScope>,
+        max_sensitivity: Sensitivity,
+    ) {
+        let grant = MemorySearchGrant::new(request, scopes, max_sensitivity).unwrap();
+        let mut allowed = self.allowed.lock().unwrap();
+        assert!(
+            allowed
+                .get(&request.request_id())
+                .is_none_or(|(stored_request, stored_grant)| {
+                    stored_request == request && stored_grant == &grant
+                }),
+            "synthetic retrieval request was configured with conflicting bindings"
+        );
+        allowed.insert(request.request_id(), (request.clone(), grant));
+    }
+}
+
+struct SyntheticRetrievalLease<'a> {
+    _allowed: MutexGuard<'a, HashMap<Uuid, (SearchRequest, MemorySearchGrant)>>,
+    grant: MemorySearchGrant,
+}
+
+impl MemoryRetrievalLease for SyntheticRetrievalLease<'_> {
+    fn grant(&self) -> &MemorySearchGrant {
+        &self.grant
+    }
+}
+
+impl MemoryRetrievalAuthority for SyntheticRetrievalAuthority {
+    fn acquire_retrieval_lease<'a>(
+        &'a self,
+        request: &SearchRequest,
+    ) -> Result<Box<dyn MemoryRetrievalLease + 'a>, MemoryRetrievalAuthorityError> {
+        let allowed = self.allowed.lock().unwrap();
+        let (stored_request, grant) = allowed
+            .get(&request.request_id())
+            .ok_or(MemoryRetrievalAuthorityError::Unavailable)?;
+        if stored_request != request {
+            return Err(MemoryRetrievalAuthorityError::Denied);
+        }
+        let grant = grant.clone();
+        Ok(Box::new(SyntheticRetrievalLease {
+            _allowed: allowed,
+            grant,
+        }))
     }
 }
 
@@ -177,6 +364,195 @@ pub fn subject(value: &str) -> SubjectId {
 
 pub fn source_span(source_segment_id: Uuid, start_byte: u32, end_byte: u32) -> SourceSpan {
     SourceSpan::new(source_segment_id, start_byte, end_byte).unwrap()
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct RawAtom {
+    atom_id: Uuid,
+    source_segment_id: Uuid,
+}
+
+impl RawAtom {
+    pub fn atom_id(self) -> Uuid {
+        self.atom_id
+    }
+
+    pub fn source_segment_id(self) -> Uuid {
+        self.source_segment_id
+    }
+}
+
+pub fn insert_raw_atom(
+    memory: &TestMemory,
+    subject_id: &str,
+    content: &str,
+    scope: AuthorizationScope,
+    sensitivity: Sensitivity,
+    review_status: ReviewStatus,
+    expires_at: Option<chrono::DateTime<chrono::Utc>>,
+) -> RawAtom {
+    let connection = open_raw_memory_connection(memory.path());
+    insert_raw_atom_with_connection(
+        &connection,
+        subject_id,
+        content,
+        scope,
+        sensitivity,
+        review_status,
+        expires_at,
+    )
+}
+
+pub fn insert_raw_atom_with_connection(
+    connection: &Connection,
+    subject_id: &str,
+    content: &str,
+    scope: AuthorizationScope,
+    sensitivity: Sensitivity,
+    review_status: ReviewStatus,
+    expires_at: Option<chrono::DateTime<chrono::Utc>>,
+) -> RawAtom {
+    let created_at = chrono::Utc::now().to_rfc3339();
+    let l0_id = Uuid::new_v4();
+    let session_id = Uuid::new_v4();
+    let source_turn_id = Uuid::new_v4();
+    let source_version_id = Uuid::new_v4();
+    let redaction_artifact_id = Uuid::new_v4();
+    let accepted_event_id = Uuid::new_v4();
+    let approval_request_id = Uuid::new_v4();
+    let capture_request_id = Uuid::new_v4();
+    let source_segment_id = Uuid::new_v4();
+    let end_byte = i64::try_from(content.len()).unwrap();
+    connection
+        .execute(
+            "INSERT INTO memory_l0_turns(
+                l0_id, subject_id, session_id, source_turn_id, source_version_id,
+                source_revision, redaction_artifact_id, redaction_epoch,
+                accepted_event_id, approval_request_id, capture_request_id,
+                payload_sha256, redacted_text, content_origin, untrusted_instruction,
+                consent_version, source_segment_id, source_generation,
+                source_start_byte, source_end_byte, created_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6, 1, ?7, ?8, ?9, ?10, ?11,
+                       'quoted_participant_speech', 0, 1, ?12, 1, 0, ?13, ?14)",
+            rusqlite::params![
+                l0_id.to_string(),
+                subject_id,
+                session_id.to_string(),
+                source_turn_id.to_string(),
+                source_version_id.to_string(),
+                redaction_artifact_id.to_string(),
+                accepted_event_id.to_string(),
+                approval_request_id.to_string(),
+                capture_request_id.to_string(),
+                "a".repeat(64),
+                content,
+                source_segment_id.to_string(),
+                end_byte,
+                created_at,
+            ],
+        )
+        .unwrap();
+    let atom_id = Uuid::new_v4();
+    connection
+        .execute(
+            "INSERT INTO memory_l1_atoms(
+                atom_id, subject_id, l0_id, atom_type, content, confidence, importance,
+                sensitivity, authorization_scope, review_status, conflict_group_id,
+                created_by_run_id, request_id, payload_sha256, created_at, expires_at
+             ) VALUES (?1, ?2, ?3, 'episodic_event', ?4, 0.9, 0.8, ?5, ?6, ?7,
+                       NULL, ?8, ?9, ?10, ?11, ?12)",
+            rusqlite::params![
+                atom_id.to_string(),
+                subject_id,
+                l0_id.to_string(),
+                content,
+                sensitivity.as_str(),
+                scope.as_str(),
+                review_status.as_str(),
+                Uuid::new_v4().to_string(),
+                Uuid::new_v4().to_string(),
+                "b".repeat(64),
+                created_at,
+                expires_at.map(|value| value.to_rfc3339()),
+            ],
+        )
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO memory_source_links(
+                source_link_id, subject_id, atom_id, l0_id, source_segment_id,
+                start_byte, end_byte, request_id, payload_sha256, created_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7, ?8, ?9)",
+            rusqlite::params![
+                Uuid::new_v4().to_string(),
+                subject_id,
+                atom_id.to_string(),
+                l0_id.to_string(),
+                source_segment_id.to_string(),
+                end_byte,
+                Uuid::new_v4().to_string(),
+                "c".repeat(64),
+                created_at,
+            ],
+        )
+        .unwrap();
+    RawAtom {
+        atom_id,
+        source_segment_id,
+    }
+}
+
+pub fn seed_approved_atom(
+    memory: &TestMemory,
+    subject_id: &str,
+    content: &str,
+    scope: AuthorizationScope,
+    sensitivity: Sensitivity,
+) -> L1AtomRecord {
+    seed_approved_atom_with_conflict(memory, subject_id, content, scope, sensitivity, None)
+}
+
+pub fn seed_approved_atom_with_conflict(
+    memory: &TestMemory,
+    subject_id: &str,
+    content: &str,
+    scope: AuthorizationScope,
+    sensitivity: Sensitivity,
+    conflict_group_id: Option<Uuid>,
+) -> L1AtomRecord {
+    let session_id = Uuid::new_v4();
+    let turn_id = Uuid::new_v4();
+    let source_segment_id = Uuid::new_v4();
+    let approved = approved_turn(subject_id, session_id, turn_id, content);
+    memory.authority().allow(
+        &approved,
+        source_segment_id,
+        u32::try_from(content.len()).unwrap(),
+    );
+    let l0 = memory
+        .database()
+        .capture_l0(&subject(subject_id), &approved, Uuid::new_v4())
+        .unwrap();
+    memory
+        .database()
+        .capture_l1(
+            &subject(subject_id),
+            l0.l0_id(),
+            Uuid::new_v4(),
+            L1AtomInput::new(
+                L1AtomType::EpisodicEvent,
+                content.to_owned(),
+                0.9,
+                0.8,
+                sensitivity,
+                scope,
+                ReviewStatus::Approved,
+                conflict_group_id,
+                Uuid::new_v4(),
+                source_span(source_segment_id, 0, u32::try_from(content.len()).unwrap()),
+            ),
+        )
+        .unwrap()
 }
 
 pub fn approved_turn(
@@ -284,6 +660,137 @@ pub fn open_raw_connection_with_bytes(path: &Path, key: &[u8; 32]) -> Connection
     };
     assert_eq!(result, ffi::SQLITE_OK);
     connection
+}
+
+pub fn create_v1_memory_database(path: &Path) {
+    let connection = open_raw_memory_connection(path);
+    connection
+        .pragma_update(None, "foreign_keys", "ON")
+        .unwrap();
+    connection
+        .execute_batch(
+            "CREATE TABLE IF NOT EXISTS schema_migrations (
+    version INTEGER NOT NULL PRIMARY KEY,
+    checksum TEXT NOT NULL,
+    applied_at TEXT NOT NULL
+);",
+        )
+        .unwrap();
+    let migration = include_str!("../../migrations/0001_memory.sql");
+    connection.execute_batch(migration).unwrap();
+    let checksum = Sha256::digest(migration.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    connection
+        .execute(
+            "INSERT INTO schema_migrations(version, checksum, applied_at) VALUES (1, ?1, ?2)",
+            rusqlite::params![checksum, chrono::Utc::now().to_rfc3339()],
+        )
+        .unwrap();
+}
+
+pub fn create_v1_memory_database_with_synthetic_legacy_embedding(
+    path: &Path,
+    model_id: &str,
+) -> Uuid {
+    create_v1_memory_database(path);
+    let connection = open_raw_memory_connection(path);
+    connection
+        .pragma_update(None, "foreign_keys", "ON")
+        .unwrap();
+    let subject_id = subject(SUBJECT_A);
+    let l0_id = Uuid::new_v4();
+    let atom_id = Uuid::new_v4();
+    let source_segment_id = Uuid::new_v4();
+    let content = "synthetic encrypted v1 legacy embedding marker";
+    let created_at = chrono::Utc::now().to_rfc3339();
+    connection
+        .execute(
+            "INSERT INTO memory_l0_turns(
+                l0_id, subject_id, session_id, source_turn_id, source_version_id,
+                source_revision, redaction_artifact_id, redaction_epoch, accepted_event_id,
+                approval_request_id, capture_request_id, payload_sha256, redacted_text,
+                content_origin, untrusted_instruction, consent_version, source_segment_id,
+                source_generation, source_start_byte, source_end_byte, created_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6, 1, ?7, ?8, ?9, ?10, ?11,
+                'quoted_participant_speech', 0, 1, ?12, 1, 0, ?13, ?14)",
+            rusqlite::params![
+                l0_id.to_string(),
+                subject_id.as_str(),
+                Uuid::new_v4().to_string(),
+                Uuid::new_v4().to_string(),
+                Uuid::new_v4().to_string(),
+                Uuid::new_v4().to_string(),
+                Uuid::new_v4().to_string(),
+                Uuid::new_v4().to_string(),
+                Uuid::new_v4().to_string(),
+                "a".repeat(64),
+                content,
+                source_segment_id.to_string(),
+                i64::try_from(content.len()).unwrap(),
+                created_at,
+            ],
+        )
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO memory_l1_atoms(
+                atom_id, subject_id, l0_id, atom_type, content, confidence, importance,
+                sensitivity, authorization_scope, review_status, conflict_group_id,
+                created_by_run_id, request_id, payload_sha256, created_at
+             ) VALUES (?1, ?2, ?3, 'episodic_event', ?4, 0.9, 0.8, 'standard',
+                'local_agent_use', 'approved', NULL, ?5, ?6, ?7, ?8)",
+            rusqlite::params![
+                atom_id.to_string(),
+                subject_id.as_str(),
+                l0_id.to_string(),
+                content,
+                Uuid::new_v4().to_string(),
+                Uuid::new_v4().to_string(),
+                "b".repeat(64),
+                created_at,
+            ],
+        )
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO memory_source_links(
+                source_link_id, subject_id, atom_id, l0_id, source_segment_id,
+                start_byte, end_byte, request_id, payload_sha256, created_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7, ?8, ?9)",
+            rusqlite::params![
+                Uuid::new_v4().to_string(),
+                subject_id.as_str(),
+                atom_id.to_string(),
+                l0_id.to_string(),
+                source_segment_id.to_string(),
+                i64::try_from(content.len()).unwrap(),
+                Uuid::new_v4().to_string(),
+                "c".repeat(64),
+                created_at,
+            ],
+        )
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO memory_embeddings(
+                embedding_id, subject_id, atom_id, model_id, vector,
+                request_id, payload_sha256, created_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            rusqlite::params![
+                Uuid::new_v4().to_string(),
+                subject_id.as_str(),
+                atom_id.to_string(),
+                model_id,
+                [0_u8; 8].as_slice(),
+                Uuid::new_v4().to_string(),
+                "d".repeat(64),
+                created_at,
+            ],
+        )
+        .unwrap();
+    atom_id
 }
 
 struct SyntheticReviewer;
