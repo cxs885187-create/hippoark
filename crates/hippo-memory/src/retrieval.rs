@@ -597,11 +597,26 @@ fn semantic_candidates(
             "WITH eligible AS MATERIALIZED (
             SELECT a.atom_id, a.subject_id, a.l0_id, a.atom_type, a.content,
                    a.confidence, a.importance, a.sensitivity, a.review_status,
-                   a.conflict_group_id IS NOT NULL AND NOT EXISTS (
-                       SELECT 1 FROM memory_conflicts c
-                       WHERE c.subject_id = a.subject_id
-                         AND c.conflict_group_id = a.conflict_group_id
-                         AND c.status = 'resolved'
+                   (
+                       (
+                           a.conflict_group_id IS NOT NULL
+                           AND NOT EXISTS (
+                               SELECT 1 FROM memory_conflicts c
+                               WHERE c.subject_id = a.subject_id
+                                 AND c.conflict_group_id = a.conflict_group_id
+                                 AND c.status = 'resolved'
+                           )
+                       )
+                       OR EXISTS (
+                           SELECT 1
+                           FROM memory_conflict_members cm
+                           JOIN memory_conflicts c
+                             ON c.subject_id = cm.subject_id
+                            AND c.conflict_group_id = cm.conflict_group_id
+                           WHERE cm.subject_id = a.subject_id
+                             AND cm.atom_id = a.atom_id
+                             AND c.status = 'unresolved'
+                       )
                    ) AS unresolved_conflict,
                    a.created_at, l.accepted_event_id, l.source_version_id,
                    s.source_segment_id, s.start_byte, s.end_byte
@@ -681,11 +696,26 @@ fn keyword_candidates(
             "WITH eligible AS MATERIALIZED (
             SELECT a.atom_id, a.subject_id, a.l0_id, a.atom_type, a.content,
                    a.confidence, a.importance, a.sensitivity, a.review_status,
-                   a.conflict_group_id IS NOT NULL AND NOT EXISTS (
-                       SELECT 1 FROM memory_conflicts c
-                       WHERE c.subject_id = a.subject_id
-                         AND c.conflict_group_id = a.conflict_group_id
-                         AND c.status = 'resolved'
+                   (
+                       (
+                           a.conflict_group_id IS NOT NULL
+                           AND NOT EXISTS (
+                               SELECT 1 FROM memory_conflicts c
+                               WHERE c.subject_id = a.subject_id
+                                 AND c.conflict_group_id = a.conflict_group_id
+                                 AND c.status = 'resolved'
+                           )
+                       )
+                       OR EXISTS (
+                           SELECT 1
+                           FROM memory_conflict_members cm
+                           JOIN memory_conflicts c
+                             ON c.subject_id = cm.subject_id
+                            AND c.conflict_group_id = cm.conflict_group_id
+                           WHERE cm.subject_id = a.subject_id
+                             AND cm.atom_id = a.atom_id
+                             AND c.status = 'unresolved'
+                       )
                    ) AS unresolved_conflict,
                    a.created_at, l.accepted_event_id, l.source_version_id,
                    s.source_segment_id, s.start_byte, s.end_byte

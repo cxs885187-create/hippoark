@@ -27,11 +27,14 @@
 //! }
 //! ```
 
+mod conflict;
 mod connection;
 mod embedding;
 mod fts;
 mod l0;
 mod l1;
+mod l2;
+mod l3;
 // Task 11 consumes this private deletion capability through its retraction transaction.
 #[allow(dead_code)]
 mod purge;
@@ -52,6 +55,7 @@ use rusqlite::TransactionBehavior;
 use thiserror::Error;
 use uuid::Uuid;
 
+pub use conflict::{ConflictInput, ConflictRecord, ConflictStatus};
 pub use embedding::{
     EmbeddingIndexState, EmbeddingProvider, EmbeddingProviderBinding, EmbeddingProviderError,
     EmbeddingRecord, MAX_EMBEDDING_DIMENSION, MAX_EMBEDDING_MODEL_ID_BYTES,
@@ -63,6 +67,11 @@ pub use l0::L0TurnRecord;
 pub use l1::{
     AuthorizationScope, L1AtomInput, L1AtomRecord, L1AtomType, MAX_ATOM_CONTENT_BYTES,
     ReviewStatus, Sensitivity,
+};
+pub use l2::{L2SceneInput, L2SceneKind, L2SceneRecord, SceneRevisionReason, SceneTimeRange};
+pub use l3::{
+    PersonaCandidate, PersonaFieldKind, PersonaFieldRecord, PersonaInput, PersonaJsonDraft,
+    PersonaProfileRecord, PersonaValidationError,
 };
 pub use rank::ScoreBreakdown;
 pub use retrieval::{
@@ -126,6 +135,8 @@ pub enum MemoryError {
     EmbeddingRebuildInProgress,
     #[error("memory embedding rebuild is incomplete")]
     EmbeddingRebuildIncomplete,
+    #[error("memory scene is frozen")]
+    SceneFrozen,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Error, PartialEq)]
@@ -660,6 +671,75 @@ impl MemoryDatabase {
         transaction.commit().map_err(|_| MemoryError::Database)?;
         drop(lease);
         Ok(state)
+    }
+
+    pub fn record_conflict(
+        &self,
+        subject_id: &SubjectId,
+        request_id: Uuid,
+        input: ConflictInput,
+    ) -> Result<ConflictRecord, MemoryError> {
+        let mut connection = connection::connect_ready(&self.path, &self.key)?;
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|_| MemoryError::Database)?;
+        let record = conflict::record(&transaction, subject_id, request_id, input)?;
+        transaction.commit().map_err(|_| MemoryError::Database)?;
+        Ok(record)
+    }
+
+    pub fn create_l2_scene(
+        &self,
+        subject_id: &SubjectId,
+        request_id: Uuid,
+        input: L2SceneInput,
+    ) -> Result<L2SceneRecord, MemoryError> {
+        let mut connection = connection::connect_ready(&self.path, &self.key)?;
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|_| MemoryError::Database)?;
+        let record = l2::create(&transaction, subject_id, request_id, input)?;
+        transaction.commit().map_err(|_| MemoryError::Database)?;
+        Ok(record)
+    }
+
+    pub fn revise_l2_scene(
+        &self,
+        subject_id: &SubjectId,
+        scene_id: Uuid,
+        request_id: Uuid,
+        reason: SceneRevisionReason,
+        input: L2SceneInput,
+    ) -> Result<L2SceneRecord, MemoryError> {
+        let mut connection = connection::connect_ready(&self.path, &self.key)?;
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|_| MemoryError::Database)?;
+        let record = l2::revise(
+            &transaction,
+            subject_id,
+            scene_id,
+            request_id,
+            reason,
+            input,
+        )?;
+        transaction.commit().map_err(|_| MemoryError::Database)?;
+        Ok(record)
+    }
+
+    pub fn create_l3_persona_profile(
+        &self,
+        subject_id: &SubjectId,
+        request_id: Uuid,
+        input: PersonaInput,
+    ) -> Result<PersonaProfileRecord, MemoryError> {
+        let mut connection = connection::connect_ready(&self.path, &self.key)?;
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|_| MemoryError::Database)?;
+        let record = l3::create_profile(&transaction, subject_id, request_id, input)?;
+        transaction.commit().map_err(|_| MemoryError::Database)?;
+        Ok(record)
     }
 }
 

@@ -11,7 +11,7 @@ use support::{
 };
 
 #[test]
-fn fresh_database_has_the_complete_v2_retrieval_schema() {
+fn fresh_database_has_the_complete_v3_layering_schema() {
     let memory = TestMemory::new();
     let connection = open_raw_memory_connection(memory.path());
     let user_version: i64 = connection
@@ -32,14 +32,23 @@ fn fresh_database_has_the_complete_v2_retrieval_schema() {
             |row| row.get(0),
         )
         .unwrap();
+    let persona_source_table: i64 = connection
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_schema
+             WHERE type = 'table' AND name = 'memory_l3_profile_field_sources'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
 
-    assert_eq!(user_version, 2);
-    assert_eq!(versions, vec![1, 2]);
+    assert_eq!(user_version, 3);
+    assert_eq!(versions, vec![1, 2, 3]);
     assert_eq!(fts_table, 1);
+    assert_eq!(persona_source_table, 1);
 }
 
 #[test]
-fn existing_encrypted_v1_database_upgrades_in_place_to_v2() {
+fn existing_encrypted_v1_database_upgrades_in_place_to_v3() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("memory.db");
     create_v1_memory_database(&path);
@@ -56,14 +65,14 @@ fn existing_encrypted_v1_database_upgrades_in_place_to_v2() {
         connection
             .pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
             .unwrap(),
-        2
+        3
     );
     assert_eq!(
         connection
             .query_row("SELECT COUNT(*) FROM schema_migrations", [], |row| row
                 .get::<_, i64>(0),)
             .unwrap(),
-        2
+        3
     );
 }
 
@@ -151,7 +160,7 @@ fn future_schema_checksum_drift_and_missing_required_objects_are_rejected() {
     let connection = open_raw_memory_connection(memory.path());
     connection
         .execute(
-            "UPDATE schema_migrations SET version = 99 WHERE version = 2",
+            "UPDATE schema_migrations SET version = 99 WHERE version = 3",
             [],
         )
         .unwrap();
