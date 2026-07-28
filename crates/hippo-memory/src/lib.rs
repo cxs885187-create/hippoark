@@ -31,6 +31,7 @@ mod conflict;
 mod connection;
 mod embedding;
 mod fts;
+mod integrity;
 mod l0;
 mod l1;
 mod l2;
@@ -39,6 +40,8 @@ mod l3;
 #[allow(dead_code)]
 mod purge;
 mod rank;
+mod rebuild;
+mod retraction;
 mod retrieval;
 mod schema;
 mod source_link;
@@ -63,6 +66,7 @@ pub use embedding::{
     MemoryEmbeddingLease, MemoryEmbeddingOperation, MemoryEmbeddingRequest,
 };
 pub use fts::MAX_SEARCH_QUERY_BYTES;
+pub use integrity::RetractionIntegrityReport;
 pub use l0::L0TurnRecord;
 pub use l1::{
     AuthorizationScope, L1AtomInput, L1AtomRecord, L1AtomType, MAX_ATOM_CONTENT_BYTES,
@@ -74,6 +78,11 @@ pub use l3::{
     PersonaProfileRecord, PersonaValidationError,
 };
 pub use rank::ScoreBreakdown;
+pub use rebuild::{
+    MemoryRebuildJobRecord, MemoryRebuildPlan, MemoryRebuildStatus, RebuildAtom,
+    RebuildPersonaField, RebuildPersonaProfile, RebuildScene, RebuildSourceTurn,
+};
+pub use retraction::{SourceRetractionReceipt, SourceRetractionRequest};
 pub use retrieval::{
     MAX_SEARCH_TOP_K, MemoryRetrievalAuthority, MemoryRetrievalAuthorityError,
     MemoryRetrievalLease, MemorySearchGrant, RecallReason, SearchHit, SearchProvenance,
@@ -740,6 +749,64 @@ impl MemoryDatabase {
         let record = l3::create_profile(&transaction, subject_id, request_id, input)?;
         transaction.commit().map_err(|_| MemoryError::Database)?;
         Ok(record)
+    }
+
+    pub fn retract_source(
+        &self,
+        request: &SourceRetractionRequest,
+    ) -> Result<SourceRetractionReceipt, MemoryError> {
+        let mut connection = connection::connect_ready(&self.path, &self.key)?;
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|_| MemoryError::Database)?;
+        let receipt = retraction::retract_source(&transaction, request)?;
+        transaction.commit().map_err(|_| MemoryError::Database)?;
+        Ok(receipt)
+    }
+
+    pub fn scan_for_source(
+        &self,
+        subject_id: &SubjectId,
+        source_segment_id: Uuid,
+    ) -> Result<RetractionIntegrityReport, MemoryError> {
+        integrity::scan_for_source(
+            &connection::connect_ready(&self.path, &self.key)?,
+            subject_id,
+            source_segment_id,
+        )
+    }
+
+    pub fn rebuild_subject(
+        &self,
+        subject_id: &SubjectId,
+        request_id: Uuid,
+        plan: &MemoryRebuildPlan,
+    ) -> Result<MemoryRebuildJobRecord, MemoryError> {
+        let mut connection = connection::connect_ready(&self.path, &self.key)?;
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|_| MemoryError::Database)?;
+        let outcome = rebuild::rebuild_subject(&transaction, subject_id, request_id, plan);
+        match outcome {
+            Ok(outcome) => {
+                transaction.commit().map_err(|_| MemoryError::Database)?;
+                match outcome.projection_error {
+                    Some(error) => Err(error),
+                    None => Ok(outcome.record),
+                }
+            }
+            Err(error) => {
+                transaction.rollback().map_err(|_| MemoryError::Database)?;
+                Err(error)
+            }
+        }
+    }
+
+    pub fn deterministic_digest(&self, subject_id: &SubjectId) -> Result<String, MemoryError> {
+        integrity::deterministic_digest(
+            &connection::connect_ready(&self.path, &self.key)?,
+            subject_id,
+        )
     }
 }
 

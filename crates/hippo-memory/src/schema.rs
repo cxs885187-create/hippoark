@@ -3,11 +3,12 @@ use sha2::{Digest, Sha256};
 
 use crate::MemoryError;
 
-const LATEST_MIGRATION_VERSION: i64 = 3;
+const LATEST_MIGRATION_VERSION: i64 = 4;
 const MIGRATIONS: &[(i64, &str)] = &[
     (1, include_str!("../migrations/0001_memory.sql")),
     (2, include_str!("../migrations/0002_retrieval.sql")),
     (3, include_str!("../migrations/0003_layering.sql")),
+    (4, include_str!("../migrations/0004_retraction_rebuild.sql")),
 ];
 const MIGRATION_TABLE: &str = "CREATE TABLE IF NOT EXISTS schema_migrations (
     version INTEGER NOT NULL PRIMARY KEY,

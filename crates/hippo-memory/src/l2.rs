@@ -402,7 +402,7 @@ fn scene_lineage(
     transaction
         .query_row(
             "SELECT lineage_id FROM memory_l2_scenes
-             WHERE subject_id = ?1 AND scene_id = ?2",
+             WHERE subject_id = ?1 AND scene_id = ?2 AND rebuild_status = 'ready'",
             params![subject_id.as_str(), scene_id.to_string()],
             |row| parse_uuid(row.get(0)?),
         )
@@ -418,7 +418,7 @@ fn latest_revision(
     let revision = transaction
         .query_row(
             "SELECT COALESCE(MAX(revision), 0) FROM memory_l2_scenes
-             WHERE subject_id = ?1 AND lineage_id = ?2",
+             WHERE subject_id = ?1 AND lineage_id = ?2 AND rebuild_status = 'ready'",
             params![subject_id.as_str(), lineage_id.to_string()],
             |row| row.get::<_, i64>(0),
         )
@@ -436,6 +436,7 @@ fn lineage_is_frozen(
             "SELECT EXISTS (
                  SELECT 1 FROM memory_l2_scenes
                  WHERE subject_id = ?1 AND lineage_id = ?2 AND frozen = 1
+                   AND rebuild_status = 'ready'
              )",
             params![subject_id.as_str(), lineage_id.to_string()],
             |row| row.get::<_, bool>(0),
@@ -484,7 +485,7 @@ fn load_scene(
             "SELECT scene_id, lineage_id, parent_scene_id, subject_id, title, scene_kind,
                     starts_at, ends_at, review_status, revision, revision_reason, frozen
              FROM memory_l2_scenes
-             WHERE subject_id = ?1 AND scene_id = ?2",
+             WHERE subject_id = ?1 AND scene_id = ?2 AND rebuild_status = 'ready'",
             params![subject_id.as_str(), scene_id.to_string()],
             |row| {
                 let starts_at = row.get::<_, Option<String>>(6)?;

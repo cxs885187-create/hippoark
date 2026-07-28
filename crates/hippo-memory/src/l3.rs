@@ -482,7 +482,7 @@ fn load_profile(
     let (stored_subject, version, review_status) = transaction
         .query_row(
             "SELECT subject_id, version, review_status FROM memory_l3_profiles
-             WHERE subject_id = ?1 AND profile_id = ?2",
+             WHERE subject_id = ?1 AND profile_id = ?2 AND rebuild_status = 'ready'",
             params![subject_id.as_str(), profile_id.to_string()],
             |row| {
                 Ok((

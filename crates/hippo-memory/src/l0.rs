@@ -111,6 +111,22 @@ pub(crate) fn capture(
     let event = approved.event();
     let candidate = approved.memory_candidate();
     let text = candidate.redacted_text();
+    let source_is_tombstoned = transaction
+        .query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM memory_tombstones
+                WHERE subject_id = ?1 AND target_kind = 'source_segment' AND target_id = ?2
+             )",
+            params![
+                subject_id.as_str(),
+                authorization.source_segment_id().to_string()
+            ],
+            |row| row.get::<_, bool>(0),
+        )
+        .map_err(|_| MemoryError::Database)?;
+    if source_is_tombstoned {
+        return Err(MemoryError::InvalidSource);
+    }
     let payload_digest = l0_payload_digest(subject_id, approved);
     if let Some(record) = find_replay(
         transaction,
