@@ -19,7 +19,7 @@ fn assert_permission_denied(error: CapabilityError) {
 
 #[tokio::test]
 async fn deny_all_filesystem_rejects_every_operation() {
-    let fs = DenyAllFileSystem::default();
+    let fs = DenyAllFileSystem;
     let path = Path::new("elder-language/raw.wav");
 
     assert_permission_denied(fs.read_file(path).await.unwrap_err());
@@ -29,7 +29,7 @@ async fn deny_all_filesystem_rejects_every_operation() {
 
 #[tokio::test]
 async fn deny_all_terminal_rejects_every_operation() {
-    let terminal = DenyAllTerminalBackend::default();
+    let terminal = DenyAllTerminalBackend;
     let request = TerminalRunRequest {
         command: "echo unsafe".to_string(),
         working_directory: Path::new(".").to_path_buf(),

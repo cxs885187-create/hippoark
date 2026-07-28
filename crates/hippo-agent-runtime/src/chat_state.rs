@@ -21,7 +21,7 @@ pub struct InterviewTurn {
     pub content: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ModelMessage {
     pub role: String,
     pub content: String,

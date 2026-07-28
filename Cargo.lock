@@ -48,6 +48,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "async-trait"
+version = "0.1.91"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ae36dc4177970ef04fde5178d3e2429882def40e57a451f919c098f72baa6cec"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.3",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -294,8 +305,12 @@ dependencies = [
 name = "hippo-agent-runtime"
 version = "1.0.0"
 dependencies = [
+ "async-trait",
+ "hippo-domain",
+ "hippo-tools",
  "serde",
  "serde_json",
+ "sha2",
  "thiserror",
  "tokio",
  "xai-tool-types",
