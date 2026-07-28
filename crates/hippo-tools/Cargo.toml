@@ -1,0 +1,16 @@
+[package]
+name = "hippo-tools"
+publish = false
+edition.workspace = true
+version.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+hippo-domain = { path = "../hippo-domain" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
