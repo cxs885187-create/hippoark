@@ -1,10 +1,6 @@
 [workspace]
-members = ["crates/hippo-*"]
+members = ["crates/hippo-*", "apps/field-server"]
 resolver = "2"
-
-[workspace.metadata.hippoark]
-# Move this into workspace.members when Task 15 creates its real manifest.
-planned-members = ["apps/field-server"]
 
 [workspace.package]
 edition = "2024"
@@ -15,9 +11,11 @@ license = "Apache-2.0"
 [workspace.dependencies]
 aes-gcm = { version = "0.10.3", default-features = false, features = ["aes", "alloc", "zeroize"] }
 anyhow = "1.0.98"
+argon2 = { version = "0.5.3", features = ["std"] }
 async-trait = "0.1.88"
 axum = "0.8.4"
 chrono = { version = "0.4.41", features = ["serde"] }
+futures-util = "0.3.31"
 getrandom = "0.3.3"
 hmac = "0.12.1"
 hkdf = "0.12.4"
@@ -28,7 +26,8 @@ serde_json = "1.0.140"
 sha2 = "0.10.9"
 tempfile = "3.20.0"
 thiserror = "2.0.12"
-tokio = { version = "1.45.1", features = ["macros", "rt-multi-thread", "signal"] }
+tokio = { version = "1.45.1", features = ["macros", "rt-multi-thread", "signal", "sync", "time"] }
+tower = { version = "0.5.2", features = ["util"] }
 tracing = "0.1.41"
 unicode-normalization = "0.1.24"
 unicode-general-category = "1.1.0"
