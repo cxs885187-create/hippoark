@@ -15,7 +15,22 @@ pub fn router() -> Router<AppState> {
 
 #[derive(Serialize)]
 struct SubjectsResponse {
-    subjects: Vec<SubjectSummary>,
+    subjects: Vec<SubjectSummaryDto>,
+}
+
+#[derive(Serialize)]
+struct SubjectSummaryDto {
+    subject_id: String,
+    display_code: String,
+}
+
+impl From<SubjectSummary> for SubjectSummaryDto {
+    fn from(subject: SubjectSummary) -> Self {
+        Self {
+            subject_id: subject.subject_id,
+            display_code: subject.display_code,
+        }
+    }
 }
 
 async fn list_subjects(
@@ -24,7 +39,12 @@ async fn list_subjects(
 ) -> Result<Json<SubjectsResponse>, ApiError> {
     require_researcher(&state, &headers)?;
     Ok(Json(SubjectsResponse {
-        subjects: state.ledger.list_subjects(),
+        subjects: state
+            .ledger
+            .list_subjects()
+            .into_iter()
+            .map(Into::into)
+            .collect(),
     }))
 }
 

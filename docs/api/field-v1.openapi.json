@@ -1,0 +1,611 @@
+{
+  "components": {
+    "schemas": {
+      "ElderSessionStatusResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "paired": {
+            "type": "boolean"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "paired"
+        ],
+        "type": "object"
+      },
+      "ErrorBody": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "field_errors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "message_zh": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "retryable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "message_zh",
+          "request_id",
+          "retryable",
+          "field_errors"
+        ],
+        "type": "object"
+      },
+      "ExchangePairingRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "pairing_code": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "pairing_code"
+        ],
+        "type": "object"
+      },
+      "ExchangePairingResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "type": "object"
+      },
+      "HealthResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "bind_scope": {
+            "enum": [
+              "local"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ok"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "version",
+          "bind_scope"
+        ],
+        "type": "object"
+      },
+      "LoginRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "password": {
+            "type": "string"
+          },
+          "researcher_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "researcher_id",
+          "password"
+        ],
+        "type": "object"
+      },
+      "LoginResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "researcher_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "researcher_id"
+        ],
+        "type": "object"
+      },
+      "OkResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "type": "object"
+      },
+      "PairingCodeResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "pairing_code": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "pairing_code"
+        ],
+        "type": "object"
+      },
+      "SubjectSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "display_code": {
+            "type": "string"
+          },
+          "subject_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject_id",
+          "display_code"
+        ],
+        "type": "object"
+      },
+      "SubjectsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "subjects": {
+            "items": {
+              "$ref": "#/components/schemas/SubjectSummary"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "subjects"
+        ],
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "ElderPairingCookie": {
+        "in": "cookie",
+        "name": "hippo_elder_pairing",
+        "type": "apiKey"
+      },
+      "ResearcherCookie": {
+        "in": "cookie",
+        "name": "hippo_researcher_session",
+        "type": "apiKey"
+      }
+    }
+  },
+  "info": {
+    "description": "Local-first Field Station API for supervised elder-language collection.",
+    "title": "HippoArk Field API",
+    "version": "1.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/auth/login": {
+      "post": {
+        "operationId": "loginResearcher",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Set-Cookie": {
+                "description": "Sets hippo_researcher_session",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Request failed"
+          }
+        },
+        "summary": "Create a researcher session cookie"
+      }
+    },
+    "/api/v1/elder/pairings/exchange": {
+      "post": {
+        "operationId": "exchangeElderPairingCode",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExchangePairingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExchangePairingResponse"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Set-Cookie": {
+                "description": "Sets hippo_elder_pairing",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Request failed"
+          }
+        },
+        "summary": "Exchange a single-use pairing code for an elder session cookie"
+      }
+    },
+    "/api/v1/elder/sessions/{session_id}/status": {
+      "get": {
+        "operationId": "getElderSessionStatus",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ElderSessionStatusResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Request failed"
+          }
+        },
+        "security": [
+          {
+            "ElderPairingCookie": []
+          }
+        ],
+        "summary": "Read status for the elder session bound to this cookie"
+      }
+    },
+    "/api/v1/exports": {
+      "get": {
+        "operationId": "getExportsIndex",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Request failed"
+          }
+        },
+        "security": [
+          {
+            "ResearcherCookie": []
+          }
+        ],
+        "summary": "Check researcher access to export tools"
+      }
+    },
+    "/api/v1/health": {
+      "get": {
+        "operationId": "getHealth",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Check local Field Server health"
+      }
+    },
+    "/api/v1/memory": {
+      "get": {
+        "operationId": "getMemoryIndex",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Request failed"
+          }
+        },
+        "security": [
+          {
+            "ResearcherCookie": []
+          }
+        ],
+        "summary": "Check researcher access to memory views"
+      }
+    },
+    "/api/v1/recordings/raw-audio": {
+      "get": {
+        "operationId": "getRawAudioIndex",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Request failed"
+          }
+        },
+        "security": [
+          {
+            "ResearcherCookie": []
+          }
+        ],
+        "summary": "Check researcher access to raw audio"
+      }
+    },
+    "/api/v1/sessions/{session_id}/events": {
+      "get": {
+        "operationId": "streamSessionEvents",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Last delivered event_seq; server replays events after this id.",
+            "in": "header",
+            "name": "Last-Event-ID",
+            "required": false,
+            "schema": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Server-sent event stream"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Request failed"
+          }
+        },
+        "security": [
+          {
+            "ResearcherCookie": []
+          }
+        ],
+        "summary": "Replay missed session events then stream live updates"
+      }
+    },
+    "/api/v1/sessions/{session_id}/pairing-codes": {
+      "post": {
+        "operationId": "createElderPairingCode",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairingCodeResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Request failed"
+          }
+        },
+        "security": [
+          {
+            "ResearcherCookie": []
+          }
+        ],
+        "summary": "Create a single-use elder pairing code for one session"
+      }
+    },
+    "/api/v1/subjects": {
+      "get": {
+        "operationId": "listSubjects",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubjectsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Request failed"
+          }
+        },
+        "security": [
+          {
+            "ResearcherCookie": []
+          }
+        ],
+        "summary": "List authorized subject summaries"
+      }
+    }
+  },
+  "servers": [
+    {
+      "description": "Default loopback Field Server",
+      "url": "http://127.0.0.1:3210"
+    }
+  ]
+}
