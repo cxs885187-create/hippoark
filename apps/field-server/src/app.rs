@@ -1,7 +1,9 @@
 use axum::Router;
 
-use crate::{routes, state::AppState};
+use crate::{routes, state::AppState, static_assets};
 
 pub fn build_router(state: AppState) -> Router {
-    routes::router().with_state(state)
+    routes::router()
+        .fallback(static_assets::serve_field_web_asset)
+        .with_state(state)
 }
