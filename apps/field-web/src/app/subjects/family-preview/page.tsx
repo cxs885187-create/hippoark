@@ -1,11 +1,13 @@
-import { StaticShellPage } from "@/components/static-shell-page";
+import { AppFrame } from "@/components/app-frame";
+import { ResearcherSessionGate } from "@/features/auth/researcher-session-gate";
+import { FamilyPreview } from "@/features/family/family-preview";
 
 export default function FamilyPreviewPage() {
   return (
-    <StaticShellPage
-      eyebrow="FAMILY"
-      title="家庭共享预览"
-      description="只展示经过授权和复核的家庭可见内容，原始录音、原始转录和未授权分析不进入此视图。"
-    />
+    <ResearcherSessionGate>
+      <AppFrame>
+        <FamilyPreview />
+      </AppFrame>
+    </ResearcherSessionGate>
   );
 }

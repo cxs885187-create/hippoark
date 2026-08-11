@@ -455,6 +455,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "hippo-analytics"
+version = "1.0.0"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
+name = "hippo-assets"
+version = "1.0.0"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
 name = "hippo-audio"
 version = "1.0.0"
 dependencies = [
