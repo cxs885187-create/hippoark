@@ -3,8 +3,8 @@
 mod baseline;
 mod features;
 
-pub use baseline::{PersonalBaselineSegment, PERSONAL_BASELINE_MIN_QUALITY};
+pub use baseline::{PERSONAL_BASELINE_MIN_QUALITY, PersonalBaselineSegment};
 pub use features::{
-    analyze, AnalyticsError, AnalyticsInput, AnalyticsObservation, AnalyticsObservationKind,
-    AnalyticsReport, ResearchObservation, SegmentInput,
+    AnalyticsError, AnalyticsInput, AnalyticsObservation, AnalyticsObservationKind,
+    AnalyticsReport, ResearchObservation, SegmentInput, analyze,
 };

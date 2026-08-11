@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
-use crate::backup::{decrypt_backup, BackupArchive};
-use crate::{sha256_hex, ExportError};
+use crate::backup::{BackupArchive, decrypt_backup};
+use crate::{ExportError, sha256_hex};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RestoreReport {

@@ -491,7 +491,7 @@ fn apply_projection(
                 atom.review_status,
                 None,
                 created_by_run_id,
-                atom.source.clone(),
+                atom.source,
             ),
         )?;
         atom_rows.insert(atom.key.clone(), record);

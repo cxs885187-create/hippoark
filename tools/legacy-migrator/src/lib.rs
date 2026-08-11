@@ -4,9 +4,9 @@ mod legacy_schema;
 mod mapping;
 mod report;
 
-pub use mapping::{migrate_fixture, migrate_legacy_poc, InMemoryTarget};
+pub use mapping::{InMemoryTarget, migrate_fixture, migrate_legacy_poc};
 pub use report::{
-    write_reports, AudioReport, CountPair, MigrationReport, QuarantineItem, ReportFiles,
+    AudioReport, CountPair, MigrationReport, QuarantineItem, ReportFiles, write_reports,
 };
 
 #[derive(Debug, thiserror::Error)]

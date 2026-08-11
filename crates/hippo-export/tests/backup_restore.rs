@@ -1,6 +1,6 @@
 mod support;
 
-use hippo_export::{restore_into_empty_dir, ExportError};
+use hippo_export::{ExportError, restore_into_empty_dir};
 
 #[test]
 fn encrypted_backup_restores_ledger_and_rebuilds_memory() {
@@ -8,16 +8,20 @@ fn encrypted_backup_restores_ledger_and_rebuilds_memory() {
     let archive = service.create_backup("backup-password").unwrap();
 
     assert!(archive.encrypted);
-    assert!(archive
-        .manifest
-        .files
-        .iter()
-        .any(|file| file.path == "hippo.db"));
-    assert!(!archive
-        .manifest
-        .files
-        .iter()
-        .any(|file| file.path == "memory.db"));
+    assert!(
+        archive
+            .manifest
+            .files
+            .iter()
+            .any(|file| file.path == "hippo.db")
+    );
+    assert!(
+        !archive
+            .manifest
+            .files
+            .iter()
+            .any(|file| file.path == "memory.db")
+    );
     assert!(archive.ciphertext.len() > 16);
 
     let restored = restore_into_empty_dir(&archive, "backup-password").unwrap();

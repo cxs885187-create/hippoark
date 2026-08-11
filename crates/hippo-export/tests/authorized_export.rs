@@ -10,14 +10,18 @@ fn family_export_contains_only_family_approved_claims() {
 
     assert!(export.encrypted);
     assert!(export.claims.iter().all(|claim| claim.approved_for_family));
-    assert!(export
-        .files
-        .iter()
-        .all(|file| !file.path.contains("raw-audio")));
-    assert!(export
-        .files
-        .iter()
-        .all(|file| !file.path.contains("prompt")));
+    assert!(
+        export
+            .files
+            .iter()
+            .all(|file| !file.path.contains("raw-audio"))
+    );
+    assert!(
+        export
+            .files
+            .iter()
+            .all(|file| !file.path.contains("prompt"))
+    );
     assert!(export.generation_audit_id.starts_with("audit-export-"));
     assert_eq!(export.schema_version, "hippo-export-v1");
     assert_eq!(export.consent_version, "synthetic-consent-v1");

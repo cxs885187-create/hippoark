@@ -927,6 +927,9 @@ fn candidate_prompt_is_valid(text: &str) -> bool {
         "我比你懂",
         "你是不是一直",
         "是不是一直这样",
+        "我们上次",
+        "上次说到",
+        "还记得我们聊过",
     ];
     !forbidden_fragments
         .iter()

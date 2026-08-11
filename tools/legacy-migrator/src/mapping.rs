@@ -5,12 +5,12 @@ use std::path::Path;
 use rusqlite::{Connection, OpenFlags};
 use sha2::{Digest, Sha256};
 
+use crate::MigrationError;
 use crate::legacy_schema::{
-    load_dataset, LegacyAssetSnapshot, LegacyInteraction, LegacyManualOverride, LegacyMemoryEntry,
-    LegacyRiskEvent, LegacySubject,
+    LegacyAssetSnapshot, LegacyInteraction, LegacyManualOverride, LegacyMemoryEntry,
+    LegacyRiskEvent, LegacySubject, load_dataset,
 };
 use crate::report::{AudioReport, CountPair, MigrationReport, QuarantineItem};
-use crate::MigrationError;
 
 #[derive(Default, Debug)]
 pub struct InMemoryTarget {

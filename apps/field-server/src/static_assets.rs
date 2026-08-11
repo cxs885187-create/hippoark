@@ -1,5 +1,6 @@
 use std::{
-    ffi::OsStr,
+    env,
+    ffi::{OsStr, OsString},
     path::{Path, PathBuf},
 };
 
@@ -12,6 +13,7 @@ use axum::{
 
 pub const FIELD_WEB_MOUNT: &str = "/";
 pub const FIELD_WEB_STATIC_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../field-web/out");
+pub const FIELD_WEB_STATIC_DIR_ENV: &str = "HIPPO_FIELD_WEB_DIR";
 
 pub async fn serve_field_web_asset(OriginalUri(uri): OriginalUri) -> Response {
     let path = uri.path();
@@ -23,7 +25,7 @@ pub async fn serve_field_web_asset(OriginalUri(uri): OriginalUri) -> Response {
         return StatusCode::BAD_REQUEST.into_response();
     };
 
-    let full_path = Path::new(FIELD_WEB_STATIC_DIR).join(relative_path);
+    let full_path = field_web_static_dir().join(relative_path);
     if !full_path.is_file() {
         return StatusCode::NOT_FOUND.into_response();
     }
@@ -39,6 +41,39 @@ pub async fn serve_field_web_asset(OriginalUri(uri): OriginalUri) -> Response {
         }
         Err(_) => StatusCode::NOT_FOUND.into_response(),
     }
+}
+
+fn field_web_static_dir() -> PathBuf {
+    if let Some(configured) = configured_field_web_static_dir(env::var_os(FIELD_WEB_STATIC_DIR_ENV))
+    {
+        return configured;
+    }
+
+    if let Ok(executable_path) = env::current_exe()
+        && let Some(executable_dir) = executable_path.parent()
+    {
+        let adjacent = executable_dir.join("field-web");
+        if adjacent.is_dir() {
+            return adjacent;
+        }
+    }
+
+    PathBuf::from(FIELD_WEB_STATIC_DIR)
+}
+
+#[cfg(test)]
+fn field_web_static_dir_from_value(configured: Option<OsString>) -> PathBuf {
+    configured_field_web_static_dir(configured)
+        .unwrap_or_else(|| PathBuf::from(FIELD_WEB_STATIC_DIR))
+}
+
+fn configured_field_web_static_dir(configured: Option<OsString>) -> Option<PathBuf> {
+    let configured = configured?;
+    if configured.to_string_lossy().trim().is_empty() {
+        return None;
+    }
+
+    Some(PathBuf::from(configured))
 }
 
 fn is_api_namespace(request_path: &str) -> bool {
@@ -77,7 +112,7 @@ fn asset_path_for_request(request_path: &str) -> Option<PathBuf> {
     }
 
     if !last_segment.contains('.') {
-        relative.push("index.html");
+        relative.set_file_name(format!("{last_segment}.html"));
     }
 
     Some(relative)
@@ -130,7 +165,10 @@ fn content_type_for(path: &Path) -> &'static str {
 mod tests {
     use axum::{extract::OriginalUri, http::StatusCode};
 
-    use super::{asset_path_for_request, is_api_namespace, serve_field_web_asset};
+    use super::{
+        asset_path_for_request, field_web_static_dir_from_value, is_api_namespace,
+        serve_field_web_asset,
+    };
 
     #[test]
     fn detects_api_namespace_before_static_fallback() {
@@ -153,13 +191,24 @@ mod tests {
     #[test]
     fn maps_app_routes_to_static_export_files() {
         assert_eq!(asset_path_for_request("/"), Some("index.html".into()));
+        assert_eq!(asset_path_for_request("/login"), Some("login.html".into()));
         assert_eq!(
             asset_path_for_request("/subjects/memory"),
-            Some("subjects/memory/index.html".into())
+            Some("subjects/memory.html".into())
         );
         assert_eq!(
             asset_path_for_request("/_next/static/chunk.js"),
             Some("_next/static/chunk.js".into())
+        );
+    }
+
+    #[test]
+    fn uses_configured_field_web_directory_for_release_packages() {
+        let configured = field_web_static_dir_from_value(Some("C:\\HippoArk\\field-web".into()));
+
+        assert_eq!(
+            configured,
+            std::path::PathBuf::from("C:\\HippoArk\\field-web")
         );
     }
 

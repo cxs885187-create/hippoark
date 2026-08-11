@@ -71,15 +71,16 @@ impl LocalWhisperProvider {
 
     pub fn build_invocation(&self, request: &AsrRequest) -> Result<WhisperInvocation, AsrError> {
         let executable = self.validate_binary()?;
-        let mut args = Vec::new();
-        args.push(OsString::from("--model"));
-        args.push(self.config.model_path.clone().into_os_string());
-        args.push(OsString::from("--input-mode"));
-        args.push(OsString::from("stdin"));
-        args.push(OsString::from("--request-id"));
-        args.push(OsString::from(&request.recording_id));
-        args.push(OsString::from("--subject-id"));
-        args.push(OsString::from(&request.subject_id));
+        let mut args = vec![
+            OsString::from("--model"),
+            self.config.model_path.clone().into_os_string(),
+            OsString::from("--input-mode"),
+            OsString::from("stdin"),
+            OsString::from("--request-id"),
+            OsString::from(&request.recording_id),
+            OsString::from("--subject-id"),
+            OsString::from(&request.subject_id),
+        ];
         if let Some(language_tag) = &self.config.language_tag {
             args.push(OsString::from("--language"));
             args.push(OsString::from(language_tag));

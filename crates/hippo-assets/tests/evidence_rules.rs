@@ -1,6 +1,6 @@
 use hippo_assets::{
-    process_asset_and_analysis_jobs, AssetClaim, AssetError, AssetReviewState, AssetStreamStatus,
-    EvidenceLevel, SourceSpan, TurnAcceptedForMemory,
+    AssetClaim, AssetError, AssetReviewState, AssetStreamStatus, EvidenceLevel, SourceSpan,
+    TurnAcceptedForMemory, process_asset_and_analysis_jobs,
 };
 
 #[test]

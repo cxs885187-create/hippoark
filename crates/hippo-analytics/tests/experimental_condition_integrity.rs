@@ -1,4 +1,4 @@
-use hippo_analytics::{analyze, AnalyticsInput, AnalyticsObservationKind};
+use hippo_analytics::{AnalyticsInput, AnalyticsObservationKind, analyze};
 
 #[test]
 fn feedback_events_do_not_count_as_observed_language_progress() {

@@ -2,7 +2,7 @@ mod support;
 
 use std::fs;
 
-use legacy_migrator::{migrate_fixture, migrate_legacy_poc, write_reports, InMemoryTarget};
+use legacy_migrator::{InMemoryTarget, migrate_fixture, migrate_legacy_poc, write_reports};
 
 #[test]
 fn migration_preserves_counts_hashes_and_source_links() {
@@ -18,10 +18,12 @@ fn migration_preserves_counts_hashes_and_source_links() {
     assert!(result.audio.verified_files >= 1);
     assert_eq!(result.rebuilt_memory_items, 1);
     assert_eq!(result.quarantined_items.len(), 1);
-    assert!(result
-        .quarantined_items
-        .iter()
-        .any(|item| item.source_id == "memory-orphan-1"));
+    assert!(
+        result
+            .quarantined_items
+            .iter()
+            .any(|item| item.source_id == "memory-orphan-1")
+    );
     assert_eq!(result.blocking_issue_count(), 0);
 }
 

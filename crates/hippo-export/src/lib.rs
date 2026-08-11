@@ -8,7 +8,7 @@ mod withdrawal;
 pub use backup::{BackupArchive, BackupFileManifest, BackupManifest, BackupService};
 pub use export::{ExportClaim, ExportFile, ExportPackage, ExportScope, ExportService, FileKind};
 pub use restore::{
-    restore_into_empty_dir, MemoryRebuildReport, RestoreIntegrityReport, RestoreReport,
+    MemoryRebuildReport, RestoreIntegrityReport, RestoreReport, restore_into_empty_dir,
 };
 pub use withdrawal::{
     WithdrawalAction, WithdrawalReport, WithdrawalService, WithdrawalStatus, WithdrawalStep,

@@ -1,0 +1,153 @@
+{
+  "schema_version": 1,
+  "dataset_class": "synthetic_demo",
+  "no_cloud_database": true,
+  "external_network_required": false,
+  "subject": {
+    "subject_id": "subject-demo-a",
+    "display_code": "HA-DEMO-001",
+    "authorized_display_name": "长者甲",
+    "synthetic": true
+  },
+  "session": {
+    "session_id": "session-demo-a",
+    "protocol_id": "oral-memory-v1",
+    "condition_id": "condition-green-trail",
+    "operator_mode": "supervised_agent",
+    "feedback_policy": "encouragement_disclosed",
+    "control_sources": [
+      "researcher",
+      "agent_supervised",
+      "researcher_takeover"
+    ]
+  },
+  "consent": {
+    "consent_version": "subject-demo-a-consent-v1",
+    "scopes": [
+      "audio_recording",
+      "transcription",
+      "local_agent_use",
+      "language_research",
+      "knowledge_asset",
+      "competition_demo"
+    ],
+    "external_model": false
+  },
+  "evidence": {
+    "audio_chunks": 2,
+    "encrypted": true,
+    "plaintext_hash_failures": 0,
+    "manifest_hash_failures": 0
+  },
+  "memory": {
+    "source_chain": [
+      "evidence-slow-pace",
+      "atom-slow-pace",
+      "scene-weaving",
+      "claim-slow-pace"
+    ],
+    "retraction_residual_count": 0,
+    "rebuild_status": "completed"
+  },
+  "analytics": {
+    "feedback_events_counted_as_real_progress": false,
+    "language_observation_condition_id": "condition-green-trail",
+    "language_observation_confidence": "reviewed"
+  },
+  "export": {
+    "competition_scope": "competition_demo",
+    "contains_raw_audio": false,
+    "contains_internal_prompts": false,
+    "contains_unlicensed_third_party_material": false
+  },
+  "events": [
+    {
+      "event_seq": 1,
+      "session_id": "session-demo-a",
+      "event_type": "session.created",
+      "occurred_at": "2026-08-11T10:00:00Z",
+      "payload": {
+        "subject_id": "subject-demo-a",
+        "condition_id": "condition-green-trail"
+      }
+    },
+    {
+      "event_seq": 2,
+      "session_id": "session-demo-a",
+      "event_type": "consent.confirmed",
+      "occurred_at": "2026-08-11T10:01:00Z",
+      "payload": {
+        "consent_version": "subject-demo-a-consent-v1",
+        "scopes": [
+          "audio_recording",
+          "transcription",
+          "local_agent_use",
+          "competition_demo"
+        ]
+      }
+    },
+    {
+      "event_seq": 3,
+      "session_id": "session-demo-a",
+      "event_type": "recording.chunk_committed",
+      "occurred_at": "2026-08-11T10:02:00Z",
+      "payload": {
+        "chunk_index": 0,
+        "encrypted": true,
+        "hash": "sha256:synthetic-chunk-0"
+      }
+    },
+    {
+      "event_seq": 4,
+      "session_id": "session-demo-a",
+      "event_type": "agent.prompt_candidate",
+      "occurred_at": "2026-08-11T10:03:00Z",
+      "payload": {
+        "control_source": "agent_supervised",
+        "safety": "passed",
+        "prompt": "您愿意从那个院子里最清楚的一处细节讲起吗？"
+      }
+    },
+    {
+      "event_seq": 5,
+      "session_id": "session-demo-a",
+      "event_type": "researcher.takeover",
+      "occurred_at": "2026-08-11T10:04:00Z",
+      "payload": {
+        "control_source": "researcher_takeover",
+        "agent_speech_blocked": true
+      }
+    },
+    {
+      "event_seq": 6,
+      "session_id": "session-demo-a",
+      "event_type": "memory.claim_created",
+      "occurred_at": "2026-08-11T10:05:00Z",
+      "payload": {
+        "claim_id": "claim-slow-pace",
+        "evidence_id": "evidence-slow-pace",
+        "time_range": "00:01:18-00:01:34"
+      }
+    },
+    {
+      "event_seq": 7,
+      "session_id": "session-demo-a",
+      "event_type": "feedback.disclosed",
+      "occurred_at": "2026-08-11T10:06:00Z",
+      "payload": {
+        "feedback_policy": "encouragement_disclosed",
+        "real_collection_progress": false
+      }
+    },
+    {
+      "event_seq": 8,
+      "session_id": "session-demo-a",
+      "event_type": "retraction.integrity_checked",
+      "occurred_at": "2026-08-11T10:07:00Z",
+      "payload": {
+        "residual_count": 0,
+        "rebuild_status": "completed"
+      }
+    }
+  ]
+}

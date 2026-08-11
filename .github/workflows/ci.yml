@@ -1,0 +1,42 @@
+name: HippoArk V1 CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - "codex/**"
+
+jobs:
+  v1-verification:
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@1.88.0
+        with:
+          components: clippy,rustfmt
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            apps/field-web/package-lock.json
+
+      - name: Install Field Web dependencies
+        shell: pwsh
+        run: npm ci --prefix apps/field-web
+
+      - name: Install Showcase dependencies
+        shell: pwsh
+        run: npm install --prefix apps/showcase
+
+      - name: Run V1 gates without browser install
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File scripts/verify-v1.ps1 -SkipPlaywright

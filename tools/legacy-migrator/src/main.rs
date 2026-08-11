@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
-use anyhow::{bail, Context};
-use legacy_migrator::{migrate_legacy_poc, write_reports, InMemoryTarget};
+use anyhow::{Context, bail};
+use legacy_migrator::{InMemoryTarget, migrate_legacy_poc, write_reports};
 
 fn main() -> anyhow::Result<()> {
     let mut args = std::env::args_os().skip(1);

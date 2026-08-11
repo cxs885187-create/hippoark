@@ -3,6 +3,7 @@
 pub mod app;
 pub mod auth;
 pub mod error;
+pub mod launcher;
 pub mod openapi;
 pub mod routes;
 pub mod state;
