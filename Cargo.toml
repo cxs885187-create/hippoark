@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/hippo-*", "apps/field-server"]
+members = ["crates/hippo-*", "apps/field-server", "tools/*"]
 resolver = "2"
 
 [workspace.package]

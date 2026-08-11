@@ -4,6 +4,8 @@ data/
 .env
 *.db
 *.wav
+!fixtures/synthetic/legacy-poc.db
+!fixtures/synthetic/audio/legacy-turn-1.wav
 .next/
 out/
 target/
