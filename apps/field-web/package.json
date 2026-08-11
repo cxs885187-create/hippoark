@@ -7,7 +7,7 @@
     "prebuild": "node scripts/generate-product.mjs",
     "pretest": "node scripts/generate-product.mjs",
     "test": "node --test --experimental-strip-types \"src/**/*.test.ts\"",
-    "test:e2e": "node --test --experimental-strip-types \"e2e/*.spec.ts\"",
+    "test:e2e": "playwright test",
     "build": "next build --webpack",
     "lint": "eslint"
   },
@@ -17,6 +17,7 @@
     "react-dom": "19.2.4"
   },
   "devDependencies": {
+    "@playwright/test": "^1.62.1",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/react": "^19",

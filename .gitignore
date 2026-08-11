@@ -4,3 +4,8 @@ data/
 .env
 *.db
 *.wav
+.next/
+out/
+target/
+test-results/
+*.tsbuildinfo
