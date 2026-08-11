@@ -509,6 +509,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "hippo-export"
+version = "1.0.0"
+dependencies = [
+ "aes-gcm",
+ "getrandom 0.3.4",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+]
+
+[[package]]
 name = "hippo-field-server"
 version = "1.0.0"
 dependencies = [
