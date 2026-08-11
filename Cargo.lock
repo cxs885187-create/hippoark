@@ -455,6 +455,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "hippo-audio"
+version = "1.0.0"
+dependencies = [
+ "async-trait",
+ "hippo-domain",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "hippo-domain"
 version = "1.0.0"
 dependencies = [
