@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { buildConsentConfirmation } from "../consent/consent-wizard-model.ts";
 import { buildResearchCondition } from "./research-condition-model.ts";
-import { evaluateLaunchGate } from "./session-launcher-model.ts";
+import { buildSessionLaunchPlan, evaluateLaunchGate } from "./session-launcher-model.ts";
 
 test("blocks session creation until required consent scopes and hard preflight gates pass", () => {
   const result = evaluateLaunchGate({
@@ -190,6 +190,30 @@ test("trial recording playback is part of the required device preflight", () => 
 
   assert.equal(result.canLaunch, false);
   assert.deepEqual(result.blockers, ["试录回放未检查"]);
+});
+
+test("builds a launch plan that creates a pairing code for the new interview session", () => {
+  const plan = buildSessionLaunchPlan({
+    subjectId: "subject-a",
+    consentConfirmation: buildConsentConfirmation({
+      subjectId: "subject-a",
+      selectedScopes: ["audio_recording", "transcription", "local_agent_use"],
+      previousVersion: 0,
+    }),
+    condition: buildResearchCondition({
+      subjectId: "subject-a",
+      protocolId: "oral-memory-v1",
+      operatorMode: "supervised_agent",
+      encouragementEnabled: false,
+      previousVersion: 0,
+    }),
+    now: () => new Date("2026-08-11T09:30:00.000Z"),
+  });
+
+  assert.equal(plan.sessionId, "subject-a-20260811093000");
+  assert.equal(plan.pairingCodePath, "/api/v1/sessions/subject-a-20260811093000/pairing-codes");
+  assert.equal(plan.elderUrl, "/elder?session_id=subject-a-20260811093000&subject_id=subject-a");
+  assert.equal(plan.liveUrl, "/live?session_id=subject-a-20260811093000&subject_id=subject-a");
 });
 
 function allChecks(status: "pass" | "fail" | "unchecked") {

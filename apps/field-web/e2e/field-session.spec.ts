@@ -30,9 +30,27 @@ test("synthetic V1 field session links consent, collection, review, agent contro
   await expect(page.getByText("当前状态：可启动")).toBeVisible();
   await expect(page.getByRole("button", { name: "创建访谈会话" })).toBeEnabled();
 
+  let pairingCodeRequestedFor = "";
+  await page.route("**/api/v1/sessions/*/pairing-codes", (route) => {
+    pairingCodeRequestedFor = route.request().url();
+    return route.fulfill({
+      body: JSON.stringify({ pairing_code: "PAIR-1234" }),
+      contentType: "application/json",
+      status: 200,
+    });
+  });
+  await page.getByRole("button", { name: "创建访谈会话" }).click();
+  await expect(page.getByText("访谈会话已创建")).toBeVisible();
+  await expect(page.getByText("PAIR-1234")).toBeVisible();
+  expect(pairingCodeRequestedFor).toContain("/api/v1/sessions/subject-a-");
+  await expect(page.getByRole("link", { name: "打开老人端" })).toHaveAttribute(
+    "href",
+    /\/elder\?session_id=subject-a-\d{14}&subject_id=subject-a/,
+  );
+
   await installSyntheticRecorder(page);
   await page.route("**/api/v1/elder/sessions/**/stop", (route) => route.fulfill({ status: 204 }));
-  await page.goto("/elder");
+  await page.getByRole("link", { name: "打开老人端" }).click();
 
   await expect(page.getByText("ELDER COLLECTION")).toBeVisible();
   await page.getByRole("button", { name: "开始访谈" }).click();

@@ -32,6 +32,20 @@ export type LaunchGateResult = {
   degradationReasons: string[];
 };
 
+export type SessionLaunchPlan = {
+  sessionId: string;
+  pairingCodePath: string;
+  elderUrl: string;
+  liveUrl: string;
+};
+
+export type BuildSessionLaunchPlanInput = {
+  subjectId: string;
+  consentConfirmation: ConsentConfirmation;
+  condition: ResearchCondition;
+  now?: () => Date;
+};
+
 type PreflightDefinition = {
   id: PreflightCheckId;
   label: string;
@@ -154,6 +168,56 @@ export function evaluateLaunchGate({ subjectId, consentConfirmation, condition, 
   };
 }
 
+export function buildSessionLaunchPlan({
+  subjectId,
+  consentConfirmation,
+  condition,
+  now = () => new Date(),
+}: BuildSessionLaunchPlanInput): SessionLaunchPlan {
+  if (!subjectId.trim()) {
+    throw new Error("subject id is required before launching a session");
+  }
+  if (consentConfirmation.subjectId !== subjectId) {
+    throw new Error("consent confirmation does not belong to the selected subject");
+  }
+  if (condition.subjectId !== subjectId) {
+    throw new Error("research condition does not belong to the selected subject");
+  }
+
+  const sessionId = `${safeUrlSegment(subjectId)}-${compactUtcTimestamp(now())}`;
+  const encodedSessionId = encodeURIComponent(sessionId);
+  const encodedSubjectId = encodeURIComponent(subjectId);
+
+  return {
+    sessionId,
+    pairingCodePath: `/api/v1/sessions/${encodedSessionId}/pairing-codes`,
+    elderUrl: `/elder?session_id=${encodedSessionId}&subject_id=${encodedSubjectId}`,
+    liveUrl: `/live?session_id=${encodedSessionId}&subject_id=${encodedSubjectId}`,
+  };
+}
+
 function scopeLabel(scopeId: string): string {
   return consentScopeCatalog.find((scope) => scope.id === scopeId)?.label ?? scopeId;
+}
+
+function safeUrlSegment(value: string): string {
+  const normalized = value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "");
+
+  return normalized || "subject";
+}
+
+function compactUtcTimestamp(value: Date): string {
+  const year = value.getUTCFullYear().toString().padStart(4, "0");
+  const month = (value.getUTCMonth() + 1).toString().padStart(2, "0");
+  const day = value.getUTCDate().toString().padStart(2, "0");
+  const hours = value.getUTCHours().toString().padStart(2, "0");
+  const minutes = value.getUTCMinutes().toString().padStart(2, "0");
+  const seconds = value.getUTCSeconds().toString().padStart(2, "0");
+
+  return `${year}${month}${day}${hours}${minutes}${seconds}`;
 }
