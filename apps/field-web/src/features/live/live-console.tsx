@@ -18,6 +18,7 @@ import {
   requestTopicSwitch,
 } from "./event-stream.ts";
 import { PromptApproval } from "./prompt-approval";
+import { SessionSummaryPanel } from "./session-summary";
 import { SystemHealth } from "./system-health";
 import { TakeoverControl } from "./takeover-control";
 
@@ -272,7 +273,10 @@ export function LiveConsole({
           />
         </div>
 
-        <SystemHealth state={state} />
+        <div className="grid gap-5">
+          <SessionSummaryPanel sessionId={state.sessionId} />
+          <SystemHealth state={state} />
+        </div>
       </div>
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
