@@ -28,8 +28,8 @@ export async function fieldRequest<T>(path: string, options: ApiRequestOptions =
 async function readErrorMessage(response: Response): Promise<string> {
   const contentType = response.headers.get("content-type") ?? "";
   if (contentType.includes("application/json")) {
-    const data = (await response.json()) as { detail?: string; error?: string };
-    return data.detail ?? data.error ?? "请求失败";
+    const data = (await response.json()) as { detail?: string; error?: string; message_zh?: string };
+    return data.message_zh ?? data.detail ?? data.error ?? "请求失败";
   }
 
   const text = await response.text();

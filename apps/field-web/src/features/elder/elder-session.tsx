@@ -215,6 +215,7 @@ function createFieldStopApi(): ElderStopApi {
     async notifyStop(intent) {
       const response = await fetch(`/api/v1/elder/sessions/${intent.sessionId}/stop`, {
         body: JSON.stringify(intent),
+        credentials: "include",
         headers: {
           "content-type": "application/json",
         },
@@ -246,6 +247,7 @@ async function sendChunkToFieldServer(chunk: QueuedRecordingChunk) {
 
   const response = await fetch(`/api/v1/elder/sessions/${chunk.sessionId}/chunks`, {
     body,
+    credentials: "include",
     method: "POST",
   });
 

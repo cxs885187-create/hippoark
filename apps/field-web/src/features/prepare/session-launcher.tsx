@@ -59,6 +59,7 @@ export function SessionLauncher({
 
     try {
       const response = await fieldRequest<PairingCodeResponse>(plan.pairingCodePath, {
+        body: JSON.stringify({ ...plan.pairingRequest, launch_mode: result.mode }),
         method: "POST",
         requestId: `launch-${plan.sessionId}`,
       });

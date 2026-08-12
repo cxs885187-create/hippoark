@@ -2,6 +2,7 @@
 
 import { useSearchParams } from "next/navigation";
 
+import { ElderPairingGate } from "./elder-pairing-gate";
 import { ElderSession } from "./elder-session";
 
 export function ElderSessionRoute() {
@@ -9,5 +10,13 @@ export function ElderSessionRoute() {
   const sessionId = searchParams.get("session_id") ?? undefined;
   const subjectId = searchParams.get("subject_id") ?? undefined;
 
-  return <ElderSession sessionId={sessionId} subjectId={subjectId} />;
+  if (!sessionId || !subjectId) {
+    return <ElderSession sessionId={sessionId} subjectId={subjectId} />;
+  }
+
+  return (
+    <ElderPairingGate sessionId={sessionId}>
+      <ElderSession sessionId={sessionId} subjectId={subjectId} />
+    </ElderPairingGate>
+  );
 }

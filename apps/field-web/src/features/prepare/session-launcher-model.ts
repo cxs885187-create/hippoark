@@ -35,8 +35,16 @@ export type LaunchGateResult = {
 export type SessionLaunchPlan = {
   sessionId: string;
   pairingCodePath: string;
+  pairingRequest: CreatePairingCodeRequest;
   elderUrl: string;
   liveUrl: string;
+};
+
+export type CreatePairingCodeRequest = {
+  condition_version: string;
+  consent_version: string;
+  launch_mode: LaunchMode;
+  subject_id: string;
 };
 
 export type BuildSessionLaunchPlanInput = {
@@ -191,6 +199,12 @@ export function buildSessionLaunchPlan({
   return {
     sessionId,
     pairingCodePath: `/api/v1/sessions/${encodedSessionId}/pairing-codes`,
+    pairingRequest: {
+      condition_version: condition.conditionVersion,
+      consent_version: consentConfirmation.consentVersion,
+      launch_mode: "ready",
+      subject_id: subjectId,
+    },
     elderUrl: `/elder?session_id=${encodedSessionId}&subject_id=${encodedSubjectId}`,
     liveUrl: `/live?session_id=${encodedSessionId}&subject_id=${encodedSubjectId}`,
   };

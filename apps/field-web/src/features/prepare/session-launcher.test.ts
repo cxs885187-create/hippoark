@@ -212,6 +212,12 @@ test("builds a launch plan that creates a pairing code for the new interview ses
 
   assert.equal(plan.sessionId, "subject-a-20260811093000");
   assert.equal(plan.pairingCodePath, "/api/v1/sessions/subject-a-20260811093000/pairing-codes");
+  assert.deepEqual(plan.pairingRequest, {
+    condition_version: "subject-a-condition-v1",
+    consent_version: "subject-a-consent-v1",
+    launch_mode: "ready",
+    subject_id: "subject-a",
+  });
   assert.equal(plan.elderUrl, "/elder?session_id=subject-a-20260811093000&subject_id=subject-a");
   assert.equal(plan.liveUrl, "/live?session_id=subject-a-20260811093000&subject_id=subject-a");
 });
