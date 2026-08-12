@@ -28,7 +28,10 @@ fn local_real_pilot_mode_is_accepted_from_env_values() {
     .expect("local real pilot config");
 
     assert_eq!(config.mode, LaunchMode::LocalRealPilot);
-    assert_eq!(config.data_dir, PathBuf::from("C:\\HippoArk\\field-data-test"));
+    assert_eq!(
+        config.data_dir,
+        PathBuf::from("C:\\HippoArk\\field-data-test")
+    );
     assert!(!config.uses_cloud_database);
 }
 
@@ -133,17 +136,15 @@ fn pilot_store_allows_same_hash_replay_and_rejects_different_hash_conflict() {
         .commit_audio_chunk(chunk_input("session-a", "subject-a", 0, b"same bytes"))
         .expect("idempotent replay");
     let conflict = store
-        .commit_audio_chunk(chunk_input(
-            "session-a",
-            "subject-a",
-            0,
-            b"different bytes",
-        ))
+        .commit_audio_chunk(chunk_input("session-a", "subject-a", 0, b"different bytes"))
         .expect_err("different bytes conflict");
 
     assert_eq!(first.sha256, replay.sha256);
     assert_eq!(conflict, EvidenceError::ChunkConflict);
-    assert_eq!(store.collection_summary("session-a").unwrap().chunk_count, 1);
+    assert_eq!(
+        store.collection_summary("session-a").unwrap().chunk_count,
+        1
+    );
 }
 
 #[test]

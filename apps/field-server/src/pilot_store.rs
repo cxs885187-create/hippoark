@@ -153,12 +153,14 @@ impl EvidencePort for PilotStore {
         )?;
 
         let mut index = self.index.write().expect("pilot index lock");
-        index.entry(metadata.session_id.clone()).or_insert(SessionIndex {
-            metadata,
-            chunks: HashMap::new(),
-            stop: None,
-            needs_manual_reconciliation: false,
-        });
+        index
+            .entry(metadata.session_id.clone())
+            .or_insert(SessionIndex {
+                metadata,
+                chunks: HashMap::new(),
+                stop: None,
+                needs_manual_reconciliation: false,
+            });
         Ok(())
     }
 
@@ -285,7 +287,9 @@ impl EvidencePort for PilotStore {
     ) -> Result<CollectionSessionSummary, EvidenceError> {
         validate_segment(session_id)?;
         let index = self.index.read().expect("pilot index lock");
-        let session = index.get(session_id).ok_or(EvidenceError::SessionNotFound)?;
+        let session = index
+            .get(session_id)
+            .ok_or(EvidenceError::SessionNotFound)?;
         Ok(summary_from_index(session))
     }
 }
@@ -322,8 +326,8 @@ fn storage_error(error: std::io::Error) -> EvidenceError {
 }
 
 fn write_json_pretty<T: Serialize>(path: &Path, value: &T) -> Result<(), EvidenceError> {
-    let bytes =
-        serde_json::to_vec_pretty(value).map_err(|error| EvidenceError::Storage(error.to_string()))?;
+    let bytes = serde_json::to_vec_pretty(value)
+        .map_err(|error| EvidenceError::Storage(error.to_string()))?;
     fs::write(path, bytes).map_err(storage_error)
 }
 
@@ -354,8 +358,8 @@ fn read_session_index(session_path: &Path) -> Result<Option<SessionIndex>, Evide
     if manifest_path.exists() {
         let content = fs::read_to_string(&manifest_path).map_err(storage_error)?;
         for line in content.lines().filter(|line| !line.trim().is_empty()) {
-            let record: ChunkManifestRecord =
-                serde_json::from_str(line).map_err(|error| EvidenceError::Storage(error.to_string()))?;
+            let record: ChunkManifestRecord = serde_json::from_str(line)
+                .map_err(|error| EvidenceError::Storage(error.to_string()))?;
             if !session_path.join(&record.relative_path).exists() {
                 needs_manual_reconciliation = true;
             }

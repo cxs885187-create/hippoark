@@ -147,7 +147,10 @@ pub trait EvidencePort: Send + Sync {
 
     fn stop_collection(&self, input: StopCollectionInput) -> Result<(), EvidenceError>;
 
-    fn collection_summary(&self, session_id: &str) -> Result<CollectionSessionSummary, EvidenceError>;
+    fn collection_summary(
+        &self,
+        session_id: &str,
+    ) -> Result<CollectionSessionSummary, EvidenceError>;
 }
 pub trait PolicyPort: Send + Sync {}
 pub trait MemoryPort: Send + Sync {}

@@ -97,7 +97,9 @@ impl ReleaseLaunchConfig {
 pub enum LaunchConfigError {
     #[error("Field Station V1 does not use a cloud database")]
     CloudDatabaseForbidden,
-    #[error("HIPPO_FIELD_MODE must be synthetic-demo or local-real-pilot for this release launcher")]
+    #[error(
+        "HIPPO_FIELD_MODE must be synthetic-demo or local-real-pilot for this release launcher"
+    )]
     UnsupportedMode,
     #[error("Field Server must bind to a loopback address")]
     NonLoopbackBind,

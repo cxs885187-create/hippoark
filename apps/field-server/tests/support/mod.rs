@@ -10,10 +10,10 @@ use chrono::{DateTime, Utc};
 use hippo_field_server::app::build_router;
 use hippo_field_server::auth::{ResearcherCredentials, SessionStore};
 use hippo_field_server::state::{
-    AgentRuntimePort, AppPorts, AppState, ClockPort, CollectionSessionSummary,
-    CommitAudioChunkAck, CommitAudioChunkInput, CreateCollectionSessionInput, EvidenceError,
-    EvidencePort, FieldEvent, InMemoryEventBus, LedgerPort, MemoryPort, PolicyPort, ServerConfig,
-    StopCollectionInput, SubjectSummary, ToolRegistryPort,
+    AgentRuntimePort, AppPorts, AppState, ClockPort, CollectionSessionSummary, CommitAudioChunkAck,
+    CommitAudioChunkInput, CreateCollectionSessionInput, EvidenceError, EvidencePort, FieldEvent,
+    InMemoryEventBus, LedgerPort, MemoryPort, PolicyPort, ServerConfig, StopCollectionInput,
+    SubjectSummary, ToolRegistryPort,
 };
 use serde_json::Value;
 use tower::ServiceExt;
@@ -207,8 +207,7 @@ pub async fn multipart_chunk_request(
 ) -> Response<Body> {
     let boundary = "hippo-test-boundary";
     let body = format!(
-        "--{boundary}\r\nContent-Disposition: form-data; name=\"manifest\"\r\n\r\n{}\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"audio\"; filename=\"chunk.webm\"\r\nContent-Type: audio/webm\r\n\r\n",
-        manifest
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"manifest\"\r\n\r\n{manifest}\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"audio\"; filename=\"chunk.webm\"\r\nContent-Type: audio/webm\r\n\r\n"
     )
     .into_bytes()
     .into_iter()

@@ -20,7 +20,12 @@ pub struct ApiError {
 
 impl ApiError {
     pub fn unauthorized() -> Self {
-        Self::new(StatusCode::UNAUTHORIZED, "unauthorized", "需要研究员登录", false)
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            "unauthorized",
+            "需要研究员登录",
+            false,
+        )
     }
 
     pub fn bad_request(message_zh: &'static str) -> Self {
