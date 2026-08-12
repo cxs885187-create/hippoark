@@ -49,9 +49,20 @@ test("synthetic V1 field session links consent, collection, review, agent contro
   );
 
   await installSyntheticRecorder(page);
+  await page.route("**/api/v1/elder/sessions/**/status", (route) =>
+    route.fulfill({
+      body: JSON.stringify({ paired: false, session_id: "session-a" }),
+      contentType: "application/json",
+      status: 200,
+    }),
+  );
+  await page.route("**/api/v1/elder/pairings/exchange", (route) => route.fulfill({ status: 204 }));
   await page.route("**/api/v1/elder/sessions/**/stop", (route) => route.fulfill({ status: 204 }));
   await page.getByRole("link", { name: "打开老人端" }).click();
 
+  await expect(page.getByText("ELDER PAIRING")).toBeVisible();
+  await page.locator('input[aria-label="老人端配对码"]').fill("PAIR-1234");
+  await page.locator('form button[type="submit"]').click();
   await expect(page.getByText("ELDER COLLECTION")).toBeVisible();
   await page.getByRole("button", { name: "开始访谈" }).click();
   await expect(page.getByRole("status").getByText("正在录音")).toBeVisible();
