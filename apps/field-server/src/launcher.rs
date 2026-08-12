@@ -10,6 +10,7 @@ use thiserror::Error;
 
 use crate::app::build_router;
 use crate::auth::{ResearcherCredentials, SessionStore};
+use crate::pilot_store::PilotStore;
 use crate::state::{
     AgentRuntimePort, AppPorts, AppState, CollectionSessionSummary, CommitAudioChunkAck,
     CommitAudioChunkInput, CreateCollectionSessionInput, EvidenceError, EvidencePort, FieldEvent,
@@ -107,7 +108,7 @@ pub enum LaunchConfigError {
 pub fn build_release_state(config: &ReleaseLaunchConfig) -> anyhow::Result<AppState> {
     match config.mode {
         LaunchMode::SyntheticDemo => build_synthetic_demo_state(config),
-        LaunchMode::LocalRealPilot => build_synthetic_demo_state(config),
+        LaunchMode::LocalRealPilot => build_local_real_pilot_state(config),
     }
 }
 
@@ -179,6 +180,34 @@ fn build_synthetic_demo_state(config: &ReleaseLaunchConfig) -> anyhow::Result<Ap
     ))
 }
 
+fn build_local_real_pilot_state(config: &ReleaseLaunchConfig) -> anyhow::Result<AppState> {
+    let pilot_store = Arc::new(PilotStore::open(&config.data_dir)?);
+    let ports = AppPorts {
+        ledger: Arc::new(EmptyLedger),
+        evidence: pilot_store,
+        policy: Arc::new(NoopPolicy),
+        memory: Arc::new(NoopMemory),
+        tool_registry: Arc::new(NoopToolRegistry),
+        agent_runtime: Arc::new(NoopAgentRuntime),
+        event_bus: Arc::new(InMemoryEventBus::default()),
+        clock: Arc::new(SystemClock),
+    };
+    let credentials = vec![
+        ResearcherCredentials::new(&config.researcher_id, &config.researcher_password)
+            .context("failed to create researcher credential")?,
+    ];
+
+    Ok(AppState::new(
+        ServerConfig {
+            bind_addr: config.bind_addr.clone(),
+            ..ServerConfig::default()
+        },
+        ports,
+        credentials,
+        Arc::new(SessionStore::default()),
+    ))
+}
+
 fn load_demo_session() -> anyhow::Result<DemoSession> {
     serde_json::from_str(include_str!(
         "../../../fixtures/synthetic/demo-session.json"
@@ -230,6 +259,18 @@ struct DemoEvent {
 struct DemoLedger {
     events: Vec<FieldEvent>,
     subjects: Vec<SubjectSummary>,
+}
+
+struct EmptyLedger;
+
+impl LedgerPort for EmptyLedger {
+    fn list_subjects(&self) -> Vec<SubjectSummary> {
+        Vec::new()
+    }
+
+    fn replay_events(&self, _session_id: &str, _last_event_id: Option<u64>) -> Vec<FieldEvent> {
+        Vec::new()
+    }
 }
 
 impl LedgerPort for DemoLedger {
