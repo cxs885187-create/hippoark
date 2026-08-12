@@ -44,8 +44,21 @@ export function SessionLauncher({
   const [createdSession, setCreatedSession] = useState<CreatedSession | null>(null);
   const [creationStatus, setCreationStatus] = useState<"idle" | "creating">("idle");
   const [creationError, setCreationError] = useState<CreationError | null>(null);
+  const [copiedTarget, setCopiedTarget] = useState<"elder" | "live" | null>(null);
   const visibleCreatedSession = createdSession?.launchKey === launchKey ? createdSession : null;
   const visibleCreationError = creationError?.launchKey === launchKey ? creationError.message : null;
+  const elderDisplayUrl = visibleCreatedSession ? toAbsoluteBrowserUrl(visibleCreatedSession.elderUrl) : "";
+  const liveDisplayUrl = visibleCreatedSession ? toAbsoluteBrowserUrl(visibleCreatedSession.liveUrl) : "";
+
+  async function copyAccessLink(target: "elder" | "live", url: string) {
+    if (!url || !navigator.clipboard) {
+      return;
+    }
+
+    await navigator.clipboard.writeText(url);
+    setCopiedTarget(target);
+    window.setTimeout(() => setCopiedTarget(null), 2000);
+  }
 
   async function createInterviewSession() {
     if (!result.canLaunch || !consentConfirmation || !condition || creationStatus === "creating") {
@@ -63,6 +76,7 @@ export function SessionLauncher({
         method: "POST",
         requestId: `launch-${plan.sessionId}`,
       });
+      setCopiedTarget(null);
       setCreatedSession({ ...plan, launchKey: requestLaunchKey, pairingCode: response.pairing_code });
     } catch (error) {
       setCreationError({
@@ -116,18 +130,59 @@ export function SessionLauncher({
           <p className="font-black">访谈会话已创建</p>
           <p className="mt-2 text-sm text-[var(--muted)]">Session：{visibleCreatedSession.sessionId}</p>
           <p className="mt-1 text-sm text-[var(--muted)]">老人端配对码：{visibleCreatedSession.pairingCode}</p>
+          <div className="mt-4 rounded-2xl border border-[var(--line)] bg-white/80 p-4">
+            <p className="text-sm font-bold">老人端请作为独立客户端打开</p>
+            <p className="mt-2 text-sm leading-7 text-[var(--muted)]">
+              研究员端保留在本页或实时控制台；老人端建议用另一台手机/平板打开。若另一台设备打不开
+              <span className="font-data"> 127.0.0.1</span>，请把链接里的地址替换成这台电脑的局域网 IP。
+            </p>
+            <p className="mt-3 break-all rounded-xl border border-[var(--line)] bg-white px-3 py-2 font-data text-xs text-[var(--muted)]">
+              {elderDisplayUrl || visibleCreatedSession.elderUrl}
+            </p>
+          </div>
           <div className="mt-4 flex flex-wrap gap-3">
-            <a className="rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-white" href={visibleCreatedSession.elderUrl}>
-              打开老人端
+            <a
+              className="rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-white"
+              href={visibleCreatedSession.elderUrl}
+              rel="noreferrer"
+              target="_blank"
+            >
+              在新窗口打开老人端
             </a>
-            <a className="rounded-full border border-[var(--line)] bg-white px-4 py-2 text-sm font-semibold" href={visibleCreatedSession.liveUrl}>
-              打开实时控制台
+            <button
+              className="rounded-full border border-[var(--line)] bg-white px-4 py-2 text-sm font-semibold"
+              onClick={() => void copyAccessLink("elder", elderDisplayUrl || visibleCreatedSession.elderUrl)}
+              type="button"
+            >
+              {copiedTarget === "elder" ? "已复制老人端链接" : "复制老人端链接"}
+            </button>
+            <a
+              className="rounded-full border border-[var(--line)] bg-white px-4 py-2 text-sm font-semibold"
+              href={visibleCreatedSession.liveUrl}
+              rel="noreferrer"
+              target="_blank"
+            >
+              在新窗口打开实时控制台
             </a>
+            <button
+              className="rounded-full border border-[var(--line)] bg-white px-4 py-2 text-sm font-semibold"
+              onClick={() => void copyAccessLink("live", liveDisplayUrl || visibleCreatedSession.liveUrl)}
+              type="button"
+            >
+              {copiedTarget === "live" ? "已复制控制台链接" : "复制控制台链接"}
+            </button>
           </div>
         </div>
       ) : null}
     </section>
   );
+}
+
+function toAbsoluteBrowserUrl(path: string) {
+  if (typeof window === "undefined") {
+    return path;
+  }
+  return new URL(path, window.location.origin).toString();
 }
 
 function buildLaunchKey({

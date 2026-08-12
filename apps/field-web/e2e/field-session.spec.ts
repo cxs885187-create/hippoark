@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type BrowserContext, type Page, test } from "@playwright/test";
 
 test("synthetic V1 field session links consent, collection, review, agent control, memory, and data governance", async ({
   page,
@@ -43,34 +43,42 @@ test("synthetic V1 field session links consent, collection, review, agent contro
   await expect(page.getByText("访谈会话已创建")).toBeVisible();
   await expect(page.getByText("PAIR-1234")).toBeVisible();
   expect(pairingCodeRequestedFor).toContain("/api/v1/sessions/subject-a-");
-  await expect(page.getByRole("link", { name: "打开老人端" })).toHaveAttribute(
+  await expect(page.getByRole("link", { name: "在新窗口打开老人端" })).toHaveAttribute(
     "href",
     /\/elder\?session_id=subject-a-\d{14}&subject_id=subject-a/,
   );
+  await expect(page.getByRole("link", { name: "在新窗口打开老人端" })).toHaveAttribute("target", "_blank");
+  await expect(page.getByRole("link", { name: "在新窗口打开实时控制台" })).toHaveAttribute("target", "_blank");
 
-  await installSyntheticRecorder(page);
-  await page.route("**/api/v1/elder/sessions/**/status", (route) =>
+  await installSyntheticRecorder(page.context());
+  await page.context().route("**/api/v1/elder/sessions/**/status", (route) =>
     route.fulfill({
       body: JSON.stringify({ paired: false, session_id: "session-a" }),
       contentType: "application/json",
       status: 200,
     }),
   );
-  await page.route("**/api/v1/elder/pairings/exchange", (route) => route.fulfill({ status: 204 }));
-  await page.route("**/api/v1/elder/sessions/**/stop", (route) => route.fulfill({ status: 204 }));
-  await page.getByRole("link", { name: "打开老人端" }).click();
+  await page.context().route("**/api/v1/elder/pairings/exchange", (route) => route.fulfill({ status: 204 }));
+  await page.context().route("**/api/v1/elder/sessions/**/stop", (route) => route.fulfill({ status: 204 }));
+  const elderPagePromise = page.waitForEvent("popup");
+  await page.getByRole("link", { name: "在新窗口打开老人端" }).click();
+  const elderPage = await elderPagePromise;
+  await elderPage.waitForLoadState("domcontentloaded");
 
-  await expect(page.getByText("ELDER PAIRING")).toBeVisible();
-  await page.locator('input[aria-label="老人端配对码"]').fill("PAIR-1234");
-  await page.locator('form button[type="submit"]').click();
-  await expect(page.getByText("ELDER COLLECTION")).toBeVisible();
-  await page.getByRole("button", { name: "开始访谈" }).click();
-  await expect(page.getByRole("status").getByText("正在录音")).toBeVisible();
-  await page.getByRole("button", { name: "暂停访谈" }).click();
-  await expect(page.getByRole("status").getByText("访谈已暂停")).toBeVisible();
-  await page.getByRole("button", { name: "继续访谈" }).click();
-  await page.getByRole("button", { name: "停止访谈" }).click();
-  await expect(page.getByRole("status").getByText("访谈已停止")).toBeVisible();
+  await expect(page).toHaveURL(/\/prepare$/);
+  await expect(page.getByText("访谈会话已创建")).toBeVisible();
+  await expect(elderPage.getByText("ELDER PAIRING")).toBeVisible();
+  await elderPage.locator('input[aria-label="老人端配对码"]').fill("PAIR-1234");
+  await elderPage.locator('form button[type="submit"]').click();
+  await expect(elderPage.getByText("ELDER COLLECTION")).toBeVisible();
+  await elderPage.getByRole("button", { name: "开始访谈" }).click();
+  await expect(elderPage.getByRole("status").getByText("正在录音")).toBeVisible();
+  await elderPage.getByRole("button", { name: "暂停访谈" }).click();
+  await expect(elderPage.getByRole("status").getByText("访谈已暂停")).toBeVisible();
+  await elderPage.getByRole("button", { name: "继续访谈" }).click();
+  await elderPage.getByRole("button", { name: "停止访谈" }).click();
+  await expect(elderPage.getByRole("status").getByText("访谈已停止")).toBeVisible();
+  await elderPage.close();
 
   await page.goto("/review");
 
@@ -122,8 +130,8 @@ async function allowResearcherSession(page: Page) {
   );
 }
 
-async function installSyntheticRecorder(page: Page) {
-  await page.addInitScript(() => {
+async function installSyntheticRecorder(target: BrowserContext | Page) {
+  await target.addInitScript(() => {
     const events: string[] = [];
 
     class FakeMediaRecorder {
