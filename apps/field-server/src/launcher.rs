@@ -18,6 +18,7 @@ use crate::state::{
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LaunchMode {
     SyntheticDemo,
+    LocalRealPilot,
 }
 
 #[derive(Clone, Eq, PartialEq)]
@@ -63,6 +64,7 @@ impl ReleaseLaunchConfig {
             .as_str()
         {
             "synthetic-demo" => LaunchMode::SyntheticDemo,
+            "local-real-pilot" => LaunchMode::LocalRealPilot,
             _ => return Err(LaunchConfigError::UnsupportedMode),
         };
         let bind_addr =
@@ -92,7 +94,7 @@ impl ReleaseLaunchConfig {
 pub enum LaunchConfigError {
     #[error("Field Station V1 does not use a cloud database")]
     CloudDatabaseForbidden,
-    #[error("HIPPO_FIELD_MODE must be synthetic-demo for this release launcher")]
+    #[error("HIPPO_FIELD_MODE must be synthetic-demo or local-real-pilot for this release launcher")]
     UnsupportedMode,
     #[error("Field Server must bind to a loopback address")]
     NonLoopbackBind,
@@ -103,6 +105,7 @@ pub enum LaunchConfigError {
 pub fn build_release_state(config: &ReleaseLaunchConfig) -> anyhow::Result<AppState> {
     match config.mode {
         LaunchMode::SyntheticDemo => build_synthetic_demo_state(config),
+        LaunchMode::LocalRealPilot => build_synthetic_demo_state(config),
     }
 }
 
