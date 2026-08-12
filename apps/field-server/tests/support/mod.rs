@@ -26,6 +26,34 @@ pub fn test_app_with_events(events: Vec<FieldEvent>) -> Router {
     build_router(test_state(events))
 }
 
+pub fn test_app_with_pilot_store(data_dir: &std::path::Path) -> Router {
+    let config = ServerConfig {
+        sse_idle_timeout: Duration::from_millis(5),
+        ..ServerConfig::default()
+    };
+    let pilot_store =
+        hippo_field_server::pilot_store::PilotStore::open(data_dir).expect("pilot store");
+    let ports = AppPorts {
+        ledger: Arc::new(FakeLedger::new(Vec::new())),
+        evidence: Arc::new(pilot_store),
+        policy: Arc::new(NoopPolicy),
+        memory: Arc::new(NoopMemory),
+        tool_registry: Arc::new(NoopToolRegistry),
+        agent_runtime: Arc::new(NoopAgentRuntime),
+        event_bus: Arc::new(InMemoryEventBus::default()),
+        clock: Arc::new(TestClock),
+    };
+    build_router(AppState::new(
+        config,
+        ports,
+        vec![
+            ResearcherCredentials::new("researcher-a", "correct horse battery staple")
+                .expect("test credential hash"),
+        ],
+        Arc::new(SessionStore::default()),
+    ))
+}
+
 fn test_state(events: Vec<FieldEvent>) -> AppState {
     let config = ServerConfig {
         sse_idle_timeout: Duration::from_millis(5),
@@ -130,6 +158,76 @@ pub async fn researcher_cookie(app: &Router) -> String {
         .next()
         .expect("cookie pair")
         .to_string()
+}
+
+pub async fn elder_cookie_for_session(app: &Router, session_id: &str, subject_id: &str) -> String {
+    let researcher = researcher_cookie(app).await;
+    let create_response = request_with_headers(
+        app,
+        "POST",
+        &format!("/api/v1/sessions/{session_id}/pairing-codes"),
+        cookie_headers(&researcher),
+        Some(serde_json::json!({
+            "subject_id": subject_id,
+            "consent_version": "subject-a-consent-v1",
+            "condition_version": "subject-a-condition-v1",
+            "launch_mode": "manual_degraded"
+        })),
+    )
+    .await;
+    assert_eq!(create_response.status(), axum::http::StatusCode::OK);
+    let body = response_json(create_response).await;
+    let code = body["pairing_code"].as_str().expect("pairing code");
+    let exchange_response = request(
+        app,
+        "POST",
+        "/api/v1/elder/pairings/exchange",
+        Some(serde_json::json!({ "pairing_code": code })),
+    )
+    .await;
+    assert_eq!(exchange_response.status(), axum::http::StatusCode::OK);
+    exchange_response
+        .headers()
+        .get("set-cookie")
+        .expect("elder cookie")
+        .to_str()
+        .expect("cookie")
+        .split(';')
+        .next()
+        .expect("cookie pair")
+        .to_string()
+}
+
+pub async fn multipart_chunk_request(
+    app: &Router,
+    session_id: &str,
+    cookie: &str,
+    manifest: serde_json::Value,
+    bytes: &[u8],
+) -> Response<Body> {
+    let boundary = "hippo-test-boundary";
+    let body = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"manifest\"\r\n\r\n{}\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"audio\"; filename=\"chunk.webm\"\r\nContent-Type: audio/webm\r\n\r\n",
+        manifest
+    )
+    .into_bytes()
+    .into_iter()
+    .chain(bytes.iter().copied())
+    .chain(format!("\r\n--{boundary}--\r\n").into_bytes())
+    .collect::<Vec<_>>();
+
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri(format!("/api/v1/elder/sessions/{session_id}/chunks"))
+        .header(header::COOKIE, cookie)
+        .header(
+            header::CONTENT_TYPE,
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(Body::from(body))
+        .expect("multipart request");
+
+    app.clone().oneshot(request).await.expect("response")
 }
 
 pub fn cookie_headers(cookie: &str) -> HeaderMap {

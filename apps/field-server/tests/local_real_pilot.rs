@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use hippo_field_server::launcher::{LaunchConfigError, LaunchMode, ReleaseLaunchConfig};
 use hippo_field_server::pilot_store::PilotStore;
@@ -8,6 +9,12 @@ use hippo_field_server::state::{
     CommitAudioChunkInput, CreateCollectionSessionInput, EvidenceError, EvidencePort,
     StopCollectionInput,
 };
+use support::{
+    cookie_headers, elder_cookie_for_session, multipart_chunk_request, request_with_headers,
+    response_json, test_app_with_pilot_store,
+};
+
+mod support;
 
 #[test]
 fn local_real_pilot_mode_is_accepted_from_env_values() {
@@ -176,6 +183,161 @@ fn pilot_store_rejects_path_traversal_identifiers() {
         .expect_err("path traversal rejected");
 
     assert_eq!(error, EvidenceError::InvalidIdentifier);
+}
+
+#[tokio::test]
+async fn researcher_create_pairing_code_creates_summary_session() {
+    let temp_dir = tempfile::tempdir().expect("temp dir");
+    let app = test_app_with_pilot_store(temp_dir.path());
+    let researcher = support::researcher_cookie(&app).await;
+
+    let response = request_with_headers(
+        &app,
+        "POST",
+        "/api/v1/sessions/session-a/pairing-codes",
+        cookie_headers(&researcher),
+        Some(serde_json::json!({
+            "subject_id": "subject-a",
+            "consent_version": "subject-a-consent-v1",
+            "condition_version": "subject-a-condition-v1",
+            "launch_mode": "manual_degraded"
+        })),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let summary_response = request_with_headers(
+        &app,
+        "GET",
+        "/api/v1/sessions/session-a/summary",
+        cookie_headers(&researcher),
+        None,
+    )
+    .await;
+    assert_eq!(summary_response.status(), StatusCode::OK);
+    let summary = response_json(summary_response).await;
+    assert_eq!(summary["subject_id"], "subject-a");
+    assert_eq!(summary["chunk_count"], 0);
+    assert_eq!(summary["degraded"], true);
+}
+
+#[tokio::test]
+async fn elder_cookie_can_upload_chunk_and_researcher_can_read_summary() {
+    let temp_dir = tempfile::tempdir().expect("temp dir");
+    let app = test_app_with_pilot_store(temp_dir.path());
+    let elder = elder_cookie_for_session(&app, "session-a", "subject-a").await;
+    let bytes = b"synthetic browser audio";
+    let manifest = serde_json::json!({
+        "createdAt": "2026-08-12T09:30:00.000Z",
+        "index": 0,
+        "mimeType": "audio/webm",
+        "sessionId": "session-a",
+        "sha256": sha256_hex(bytes),
+        "size": bytes.len(),
+        "subjectId": "subject-a"
+    });
+
+    let upload = multipart_chunk_request(&app, "session-a", &elder, manifest, bytes).await;
+    assert_eq!(upload.status(), StatusCode::OK);
+    let ack = response_json(upload).await;
+    assert_eq!(ack["committed"], true);
+    assert_eq!(ack["index"], 0);
+    assert_eq!(ack["sha256"], sha256_hex(bytes));
+
+    let researcher = support::researcher_cookie(&app).await;
+    let summary_response = request_with_headers(
+        &app,
+        "GET",
+        "/api/v1/sessions/session-a/summary",
+        cookie_headers(&researcher),
+        None,
+    )
+    .await;
+    let summary = response_json(summary_response).await;
+    assert_eq!(summary["chunk_count"], 1);
+    assert_eq!(summary["total_bytes"], bytes.len());
+}
+
+#[tokio::test]
+async fn chunk_upload_requires_bound_elder_cookie_and_rejects_hash_mismatch() {
+    let temp_dir = tempfile::tempdir().expect("temp dir");
+    let app = test_app_with_pilot_store(temp_dir.path());
+    let elder = elder_cookie_for_session(&app, "session-a", "subject-a").await;
+    let bytes = b"synthetic browser audio";
+
+    let no_cookie = multipart_chunk_request(
+        &app,
+        "session-a",
+        "",
+        serde_json::json!({
+            "createdAt": "2026-08-12T09:30:00.000Z",
+            "index": 0,
+            "mimeType": "audio/webm",
+            "sessionId": "session-a",
+            "sha256": sha256_hex(bytes),
+            "size": bytes.len(),
+            "subjectId": "subject-a"
+        }),
+        bytes,
+    )
+    .await;
+    assert_eq!(no_cookie.status(), StatusCode::UNAUTHORIZED);
+
+    let mismatch = multipart_chunk_request(
+        &app,
+        "session-a",
+        &elder,
+        serde_json::json!({
+            "createdAt": "2026-08-12T09:30:00.000Z",
+            "index": 0,
+            "mimeType": "audio/webm",
+            "sessionId": "session-a",
+            "sha256": "0".repeat(64),
+            "size": bytes.len(),
+            "subjectId": "subject-a"
+        }),
+        bytes,
+    )
+    .await;
+    assert_eq!(mismatch.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn elder_stop_is_idempotent_and_requires_bound_cookie() {
+    let temp_dir = tempfile::tempdir().expect("temp dir");
+    let app = test_app_with_pilot_store(temp_dir.path());
+    let elder = elder_cookie_for_session(&app, "session-a", "subject-a").await;
+
+    let no_cookie = support::request(
+        &app,
+        "POST",
+        "/api/v1/elder/sessions/session-a/stop",
+        Some(serde_json::json!({
+            "sessionId": "session-a",
+            "subjectId": "subject-a",
+            "stoppedAt": "2026-08-12T09:40:00.000Z",
+            "reason": "elder_requested_stop"
+        })),
+    )
+    .await;
+    assert_eq!(no_cookie.status(), StatusCode::UNAUTHORIZED);
+
+    for _ in 0..2 {
+        let response = request_with_headers(
+            &app,
+            "POST",
+            "/api/v1/elder/sessions/session-a/stop",
+            cookie_headers(&elder),
+            Some(serde_json::json!({
+                "sessionId": "session-a",
+                "subjectId": "subject-a",
+                "stoppedAt": "2026-08-12T09:40:00.000Z",
+                "reason": "elder_requested_stop"
+            })),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    }
 }
 
 fn env_map<const N: usize>(
