@@ -4,6 +4,7 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use thiserror::Error;
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
@@ -56,13 +57,98 @@ impl FieldEvent {
     }
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CreateCollectionSessionInput {
+    pub session_id: String,
+    pub subject_id: String,
+    pub consent_version: Option<String>,
+    pub condition_version: Option<String>,
+    pub launch_mode: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CommitAudioChunkInput {
+    pub session_id: String,
+    pub subject_id: String,
+    pub index: u64,
+    pub created_at: DateTime<Utc>,
+    pub mime_type: String,
+    pub client_sha256: String,
+    pub declared_size: u64,
+    pub bytes: Vec<u8>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct CommitAudioChunkAck {
+    pub committed: bool,
+    pub index: u64,
+    pub sha256: String,
+    pub committed_at: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StopCollectionInput {
+    pub session_id: String,
+    pub subject_id: String,
+    pub stopped_at: DateTime<Utc>,
+    pub reason: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct CollectionSessionSummary {
+    pub session_id: String,
+    pub subject_id: String,
+    pub chunk_count: u64,
+    pub total_bytes: u64,
+    pub last_chunk_at: Option<DateTime<Utc>>,
+    pub stopped: bool,
+    pub stop_synced_at: Option<DateTime<Utc>>,
+    pub mode: String,
+    pub degraded: bool,
+    pub needs_manual_reconciliation: bool,
+}
+
+#[derive(Clone, Debug, Eq, Error, PartialEq)]
+pub enum EvidenceError {
+    #[error("invalid identifier")]
+    InvalidIdentifier,
+    #[error("session not found")]
+    SessionNotFound,
+    #[error("sha256 mismatch")]
+    Sha256Mismatch,
+    #[error("declared size mismatch")]
+    SizeMismatch,
+    #[error("chunk conflict")]
+    ChunkConflict,
+    #[error("audio chunk is empty")]
+    EmptyChunk,
+    #[error("audio chunk is too large")]
+    ChunkTooLarge,
+    #[error("storage failure: {0}")]
+    Storage(String),
+}
+
 pub trait LedgerPort: Send + Sync {
     fn list_subjects(&self) -> Vec<SubjectSummary>;
 
     fn replay_events(&self, session_id: &str, last_event_id: Option<u64>) -> Vec<FieldEvent>;
 }
 
-pub trait EvidencePort: Send + Sync {}
+pub trait EvidencePort: Send + Sync {
+    fn create_collection_session(
+        &self,
+        input: CreateCollectionSessionInput,
+    ) -> Result<(), EvidenceError>;
+
+    fn commit_audio_chunk(
+        &self,
+        input: CommitAudioChunkInput,
+    ) -> Result<CommitAudioChunkAck, EvidenceError>;
+
+    fn stop_collection(&self, input: StopCollectionInput) -> Result<(), EvidenceError>;
+
+    fn collection_summary(&self, session_id: &str) -> Result<CollectionSessionSummary, EvidenceError>;
+}
 pub trait PolicyPort: Send + Sync {}
 pub trait MemoryPort: Send + Sync {}
 pub trait ToolRegistryPort: Send + Sync {}

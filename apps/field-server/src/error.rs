@@ -20,26 +20,48 @@ pub struct ApiError {
 
 impl ApiError {
     pub fn unauthorized() -> Self {
-        Self {
-            status: StatusCode::UNAUTHORIZED,
-            body: ErrorBody {
-                code: "unauthorized",
-                message_zh: "需要研究员登录",
-                request_id: "local-request".to_string(),
-                retryable: false,
-                field_errors: Vec::new(),
-            },
-        }
+        Self::new(StatusCode::UNAUTHORIZED, "unauthorized", "需要研究员登录", false)
     }
 
     pub fn bad_request(message_zh: &'static str) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, "bad_request", message_zh, false)
+    }
+
+    pub fn conflict(message_zh: &'static str) -> Self {
+        Self::new(StatusCode::CONFLICT, "conflict", message_zh, false)
+    }
+
+    pub fn payload_too_large(message_zh: &'static str) -> Self {
+        Self::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "payload_too_large",
+            message_zh,
+            false,
+        )
+    }
+
+    pub fn internal(message_zh: &'static str) -> Self {
+        Self::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal_error",
+            message_zh,
+            true,
+        )
+    }
+
+    fn new(
+        status: StatusCode,
+        code: &'static str,
+        message_zh: &'static str,
+        retryable: bool,
+    ) -> Self {
         Self {
-            status: StatusCode::BAD_REQUEST,
+            status,
             body: ErrorBody {
-                code: "bad_request",
+                code,
                 message_zh,
                 request_id: "local-request".to_string(),
-                retryable: false,
+                retryable,
                 field_errors: Vec::new(),
             },
         }

@@ -11,8 +11,10 @@ use thiserror::Error;
 use crate::app::build_router;
 use crate::auth::{ResearcherCredentials, SessionStore};
 use crate::state::{
-    AgentRuntimePort, AppPorts, AppState, EvidencePort, FieldEvent, InMemoryEventBus, LedgerPort,
-    MemoryPort, PolicyPort, ServerConfig, SubjectSummary, SystemClock, ToolRegistryPort,
+    AgentRuntimePort, AppPorts, AppState, CollectionSessionSummary, CommitAudioChunkAck,
+    CommitAudioChunkInput, CreateCollectionSessionInput, EvidenceError, EvidencePort, FieldEvent,
+    InMemoryEventBus, LedgerPort, MemoryPort, PolicyPort, ServerConfig, StopCollectionInput,
+    SubjectSummary, SystemClock, ToolRegistryPort,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -246,7 +248,33 @@ impl LedgerPort for DemoLedger {
 }
 
 struct NoopEvidence;
-impl EvidencePort for NoopEvidence {}
+
+impl EvidencePort for NoopEvidence {
+    fn create_collection_session(
+        &self,
+        _input: CreateCollectionSessionInput,
+    ) -> Result<(), EvidenceError> {
+        Ok(())
+    }
+
+    fn commit_audio_chunk(
+        &self,
+        _input: CommitAudioChunkInput,
+    ) -> Result<CommitAudioChunkAck, EvidenceError> {
+        Err(EvidenceError::SessionNotFound)
+    }
+
+    fn stop_collection(&self, _input: StopCollectionInput) -> Result<(), EvidenceError> {
+        Err(EvidenceError::SessionNotFound)
+    }
+
+    fn collection_summary(
+        &self,
+        _session_id: &str,
+    ) -> Result<CollectionSessionSummary, EvidenceError> {
+        Err(EvidenceError::SessionNotFound)
+    }
+}
 
 struct NoopPolicy;
 impl PolicyPort for NoopPolicy {}

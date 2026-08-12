@@ -10,8 +10,10 @@ use chrono::{DateTime, Utc};
 use hippo_field_server::app::build_router;
 use hippo_field_server::auth::{ResearcherCredentials, SessionStore};
 use hippo_field_server::state::{
-    AgentRuntimePort, AppPorts, AppState, ClockPort, EvidencePort, FieldEvent, InMemoryEventBus,
-    LedgerPort, MemoryPort, PolicyPort, ServerConfig, SubjectSummary, ToolRegistryPort,
+    AgentRuntimePort, AppPorts, AppState, ClockPort, CollectionSessionSummary,
+    CommitAudioChunkAck, CommitAudioChunkInput, CreateCollectionSessionInput, EvidenceError,
+    EvidencePort, FieldEvent, InMemoryEventBus, LedgerPort, MemoryPort, PolicyPort, ServerConfig,
+    StopCollectionInput, SubjectSummary, ToolRegistryPort,
 };
 use serde_json::Value;
 use tower::ServiceExt;
@@ -172,7 +174,33 @@ impl LedgerPort for FakeLedger {
 }
 
 struct NoopEvidence;
-impl EvidencePort for NoopEvidence {}
+
+impl EvidencePort for NoopEvidence {
+    fn create_collection_session(
+        &self,
+        _input: CreateCollectionSessionInput,
+    ) -> Result<(), EvidenceError> {
+        Ok(())
+    }
+
+    fn commit_audio_chunk(
+        &self,
+        _input: CommitAudioChunkInput,
+    ) -> Result<CommitAudioChunkAck, EvidenceError> {
+        Err(EvidenceError::SessionNotFound)
+    }
+
+    fn stop_collection(&self, _input: StopCollectionInput) -> Result<(), EvidenceError> {
+        Err(EvidenceError::SessionNotFound)
+    }
+
+    fn collection_summary(
+        &self,
+        _session_id: &str,
+    ) -> Result<CollectionSessionSummary, EvidenceError> {
+        Err(EvidenceError::SessionNotFound)
+    }
+}
 
 struct NoopPolicy;
 impl PolicyPort for NoopPolicy {}
