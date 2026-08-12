@@ -1,6 +1,150 @@
 {
   "components": {
     "schemas": {
+      "ChunkManifestRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "index": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "mimeType": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "size": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "subjectId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "createdAt",
+          "index",
+          "mimeType",
+          "sessionId",
+          "sha256",
+          "size",
+          "subjectId"
+        ],
+        "type": "object"
+      },
+      "CollectionSessionSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "chunk_count": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "degraded": {
+            "type": "boolean"
+          },
+          "last_chunk_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mode": {
+            "type": "string"
+          },
+          "needs_manual_reconciliation": {
+            "type": "boolean"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "stop_synced_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stopped": {
+            "type": "boolean"
+          },
+          "subject_id": {
+            "type": "string"
+          },
+          "total_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "session_id",
+          "subject_id",
+          "chunk_count",
+          "total_bytes",
+          "last_chunk_at",
+          "stopped",
+          "stop_synced_at",
+          "mode",
+          "degraded",
+          "needs_manual_reconciliation"
+        ],
+        "type": "object"
+      },
+      "CommitAudioChunkAck": {
+        "additionalProperties": false,
+        "properties": {
+          "committed": {
+            "type": "boolean"
+          },
+          "committedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "index": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sha256": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "committed",
+          "index",
+          "sha256",
+          "committedAt"
+        ],
+        "type": "object"
+      },
+      "CreatePairingCodeRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "condition_version": {
+            "type": "string"
+          },
+          "consent_version": {
+            "type": "string"
+          },
+          "launch_mode": {
+            "type": "string"
+          },
+          "subject_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject_id"
+        ],
+        "type": "object"
+      },
       "ElderSessionStatusResponse": {
         "additionalProperties": false,
         "properties": {
@@ -154,6 +298,31 @@
         ],
         "type": "object"
       },
+      "StopCollectionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "stoppedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "subjectId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId",
+          "subjectId",
+          "stoppedAt",
+          "reason"
+        ],
+        "type": "object"
+      },
       "SubjectSummary": {
         "additionalProperties": false,
         "properties": {
@@ -298,6 +467,114 @@
         "summary": "Exchange a single-use pairing code for an elder session cookie"
       }
     },
+    "/api/v1/elder/sessions/{session_id}/chunks": {
+      "post": {
+        "operationId": "uploadElderAudioChunk",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "audio": {
+                    "format": "binary",
+                    "type": "string"
+                  },
+                  "manifest": {
+                    "$ref": "#/components/schemas/ChunkManifestRequest"
+                  }
+                },
+                "required": [
+                  "manifest",
+                  "audio"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommitAudioChunkAck"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Request failed"
+          }
+        },
+        "security": [
+          {
+            "ElderPairingCookie": []
+          }
+        ],
+        "summary": "Commit one elder browser recording chunk to local evidence storage"
+      }
+    },
     "/api/v1/elder/sessions/{session_id}/status": {
       "get": {
         "operationId": "getElderSessionStatus",
@@ -340,6 +617,73 @@
           }
         ],
         "summary": "Read status for the elder session bound to this cookie"
+      }
+    },
+    "/api/v1/elder/sessions/{session_id}/stop": {
+      "post": {
+        "operationId": "stopElderCollection",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StopCollectionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Stop synchronized"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Request failed"
+          }
+        },
+        "security": [
+          {
+            "ElderPairingCookie": []
+          }
+        ],
+        "summary": "Synchronize a locally applied elder stop event"
       }
     },
     "/api/v1/exports": {
@@ -538,6 +882,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePairingCodeRequest"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "200": {
             "content": {
@@ -549,7 +903,27 @@
             },
             "description": "OK"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
           "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "500": {
             "content": {
               "application/json": {
                 "schema": {
@@ -565,7 +939,71 @@
             "ResearcherCookie": []
           }
         ],
-        "summary": "Create a single-use elder pairing code for one session"
+        "summary": "Create a single-use elder pairing code for one local collection session"
+      }
+    },
+    "/api/v1/sessions/{session_id}/summary": {
+      "get": {
+        "operationId": "getCollectionSessionSummary",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionSessionSummary"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Request failed"
+          }
+        },
+        "security": [
+          {
+            "ResearcherCookie": []
+          }
+        ],
+        "summary": "Read local collection evidence summary for one session"
       }
     },
     "/api/v1/subjects": {

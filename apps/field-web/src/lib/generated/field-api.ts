@@ -38,6 +38,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/elder/sessions/{session_id}/chunks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Commit one elder browser recording chunk to local evidence storage */
+        post: operations["uploadElderAudioChunk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/elder/sessions/{session_id}/status": {
         parameters: {
             query?: never;
@@ -49,6 +66,23 @@ export interface paths {
         get: operations["getElderSessionStatus"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/elder/sessions/{session_id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Synchronize a locally applied elder stop event */
+        post: operations["stopElderCollection"];
         delete?: never;
         options?: never;
         head?: never;
@@ -149,8 +183,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create a single-use elder pairing code for one session */
+        /** Create a single-use elder pairing code for one local collection session */
         post: operations["createElderPairingCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{session_id}/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read local collection evidence summary for one session */
+        get: operations["getCollectionSessionSummary"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -178,6 +229,43 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        ChunkManifestRequest: {
+            /** Format: date-time */
+            createdAt: string;
+            index: number;
+            mimeType: string;
+            sessionId: string;
+            sha256: string;
+            size: number;
+            subjectId: string;
+        };
+        CollectionSessionSummary: {
+            chunk_count: number;
+            degraded: boolean;
+            /** Format: date-time */
+            last_chunk_at: string | null;
+            mode: string;
+            needs_manual_reconciliation: boolean;
+            session_id: string;
+            /** Format: date-time */
+            stop_synced_at: string | null;
+            stopped: boolean;
+            subject_id: string;
+            total_bytes: number;
+        };
+        CommitAudioChunkAck: {
+            committed: boolean;
+            /** Format: date-time */
+            committedAt: string;
+            index: number;
+            sha256: string;
+        };
+        CreatePairingCodeRequest: {
+            condition_version?: string;
+            consent_version?: string;
+            launch_mode?: string;
+            subject_id: string;
+        };
         ElderSessionStatusResponse: {
             paired: boolean;
             session_id: string;
@@ -215,6 +303,13 @@ export interface components {
         };
         PairingCodeResponse: {
             pairing_code: string;
+        };
+        StopCollectionRequest: {
+            reason: string;
+            sessionId: string;
+            /** Format: date-time */
+            stoppedAt: string;
+            subjectId: string;
         };
         SubjectSummary: {
             display_code: string;
@@ -302,6 +397,81 @@ export interface operations {
             };
         };
     };
+    uploadElderAudioChunk: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    audio: string;
+                    manifest: components["schemas"]["ChunkManifestRequest"];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommitAudioChunkAck"];
+                };
+            };
+            /** @description Request failed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Request failed */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Request failed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Request failed */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Request failed */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     getElderSessionStatus: {
         parameters: {
             query?: never;
@@ -324,6 +494,57 @@ export interface operations {
             };
             /** @description Request failed */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    stopElderCollection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StopCollectionRequest"];
+            };
+        };
+        responses: {
+            /** @description Stop synchronized */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request failed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Request failed */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Request failed */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -492,7 +713,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CreatePairingCodeRequest"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -504,7 +729,74 @@ export interface operations {
                 };
             };
             /** @description Request failed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Request failed */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Request failed */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    getCollectionSessionSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollectionSessionSummary"];
+                };
+            };
+            /** @description Request failed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Request failed */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Request failed */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };

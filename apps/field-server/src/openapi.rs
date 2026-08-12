@@ -53,12 +53,22 @@ pub fn document() -> Value {
             "/api/v1/sessions/{session_id}/pairing-codes": {
                 "post": {
                     "operationId": "createElderPairingCode",
-                    "summary": "Create a single-use elder pairing code for one session",
+                    "summary": "Create a single-use elder pairing code for one local collection session",
                     "security": [{ "ResearcherCookie": [] }],
                     "parameters": [session_id_parameter()],
+                    "requestBody": {
+                        "required": false,
+                        "content": {
+                            "application/json": {
+                                "schema": schema_ref("CreatePairingCodeRequest")
+                            }
+                        }
+                    },
                     "responses": {
                         "200": json_response_ref("PairingCodeResponse"),
-                        "401": error_response()
+                        "400": error_response(),
+                        "401": error_response(),
+                        "500": error_response()
                     }
                 }
             },
@@ -82,6 +92,65 @@ pub fn document() -> Value {
                     "responses": {
                         "200": json_response_ref("ElderSessionStatusResponse"),
                         "401": error_response()
+                    }
+                }
+            },
+            "/api/v1/elder/sessions/{session_id}/chunks": {
+                "post": {
+                    "operationId": "uploadElderAudioChunk",
+                    "summary": "Commit one elder browser recording chunk to local evidence storage",
+                    "security": [{ "ElderPairingCookie": [] }],
+                    "parameters": [session_id_parameter()],
+                    "requestBody": {
+                        "required": true,
+                        "content": {
+                            "multipart/form-data": {
+                                "schema": object_schema(
+                                    [
+                                        ("manifest", schema_ref("ChunkManifestRequest")),
+                                        ("audio", json!({ "type": "string", "format": "binary" }))
+                                    ],
+                                    ["manifest", "audio"]
+                                )
+                            }
+                        }
+                    },
+                    "responses": {
+                        "200": json_response_ref("CommitAudioChunkAck"),
+                        "400": error_response(),
+                        "401": error_response(),
+                        "409": error_response(),
+                        "413": error_response(),
+                        "500": error_response()
+                    }
+                }
+            },
+            "/api/v1/elder/sessions/{session_id}/stop": {
+                "post": {
+                    "operationId": "stopElderCollection",
+                    "summary": "Synchronize a locally applied elder stop event",
+                    "security": [{ "ElderPairingCookie": [] }],
+                    "parameters": [session_id_parameter()],
+                    "requestBody": json_request_ref("StopCollectionRequest"),
+                    "responses": {
+                        "204": { "description": "Stop synchronized" },
+                        "400": error_response(),
+                        "401": error_response(),
+                        "500": error_response()
+                    }
+                }
+            },
+            "/api/v1/sessions/{session_id}/summary": {
+                "get": {
+                    "operationId": "getCollectionSessionSummary",
+                    "summary": "Read local collection evidence summary for one session",
+                    "security": [{ "ResearcherCookie": [] }],
+                    "parameters": [session_id_parameter()],
+                    "responses": {
+                        "200": json_response_ref("CollectionSessionSummary"),
+                        "400": error_response(),
+                        "401": error_response(),
+                        "500": error_response()
                     }
                 }
             },
@@ -254,6 +323,15 @@ fn schemas() -> Value {
             [("pairing_code", string_schema())],
             ["pairing_code"]
         ),
+        "CreatePairingCodeRequest": object_schema(
+            [
+                ("subject_id", string_schema()),
+                ("consent_version", string_schema()),
+                ("condition_version", string_schema()),
+                ("launch_mode", string_schema())
+            ],
+            ["subject_id"]
+        ),
         "ExchangePairingRequest": object_schema(
             [("pairing_code", string_schema())],
             ["pairing_code"]
@@ -268,6 +346,62 @@ fn schemas() -> Value {
                 ("paired", boolean_schema())
             ],
             ["session_id", "paired"]
+        ),
+        "ChunkManifestRequest": object_schema(
+            [
+                ("createdAt", json!({ "type": "string", "format": "date-time" })),
+                ("index", json!({ "type": "integer", "minimum": 0 })),
+                ("mimeType", string_schema()),
+                ("sessionId", string_schema()),
+                ("sha256", string_schema()),
+                ("size", json!({ "type": "integer", "minimum": 1 })),
+                ("subjectId", string_schema())
+            ],
+            ["createdAt", "index", "mimeType", "sessionId", "sha256", "size", "subjectId"]
+        ),
+        "CommitAudioChunkAck": object_schema(
+            [
+                ("committed", boolean_schema()),
+                ("index", json!({ "type": "integer", "minimum": 0 })),
+                ("sha256", string_schema()),
+                ("committedAt", json!({ "type": "string", "format": "date-time" }))
+            ],
+            ["committed", "index", "sha256", "committedAt"]
+        ),
+        "StopCollectionRequest": object_schema(
+            [
+                ("sessionId", string_schema()),
+                ("subjectId", string_schema()),
+                ("stoppedAt", json!({ "type": "string", "format": "date-time" })),
+                ("reason", string_schema())
+            ],
+            ["sessionId", "subjectId", "stoppedAt", "reason"]
+        ),
+        "CollectionSessionSummary": object_schema(
+            [
+                ("session_id", string_schema()),
+                ("subject_id", string_schema()),
+                ("chunk_count", json!({ "type": "integer", "minimum": 0 })),
+                ("total_bytes", json!({ "type": "integer", "minimum": 0 })),
+                ("last_chunk_at", json!({ "type": ["string", "null"], "format": "date-time" })),
+                ("stopped", boolean_schema()),
+                ("stop_synced_at", json!({ "type": ["string", "null"], "format": "date-time" })),
+                ("mode", string_schema()),
+                ("degraded", boolean_schema()),
+                ("needs_manual_reconciliation", boolean_schema())
+            ],
+            [
+                "session_id",
+                "subject_id",
+                "chunk_count",
+                "total_bytes",
+                "last_chunk_at",
+                "stopped",
+                "stop_synced_at",
+                "mode",
+                "degraded",
+                "needs_manual_reconciliation"
+            ]
         ),
         "OkResponse": object_schema(
             [("ok", boolean_schema())],

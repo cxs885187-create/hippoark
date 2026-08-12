@@ -31,6 +31,39 @@ fn openapi_documents_researcher_and_elder_security_boundaries() {
 }
 
 #[test]
+fn openapi_documents_local_real_pilot_collection_paths() {
+    let document: serde_json::Value =
+        serde_json::from_str(&hippo_field_server::openapi::document_json()).expect("OpenAPI JSON");
+    let paths = document
+        .get("paths")
+        .and_then(serde_json::Value::as_object)
+        .expect("paths object");
+
+    for path in [
+        "/api/v1/elder/sessions/{session_id}/chunks",
+        "/api/v1/elder/sessions/{session_id}/stop",
+        "/api/v1/sessions/{session_id}/summary",
+    ] {
+        assert!(paths.contains_key(path), "missing path {path}");
+    }
+
+    for schema in [
+        "CreatePairingCodeRequest",
+        "ChunkManifestRequest",
+        "CommitAudioChunkAck",
+        "StopCollectionRequest",
+        "CollectionSessionSummary",
+    ] {
+        assert!(
+            document
+                .pointer(&format!("/components/schemas/{schema}"))
+                .is_some(),
+            "missing schema {schema}"
+        );
+    }
+}
+
+#[test]
 fn health_schema_matches_runtime_response_fields() {
     let document: serde_json::Value =
         serde_json::from_str(&hippo_field_server::openapi::document_json()).expect("OpenAPI JSON");
