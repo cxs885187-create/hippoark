@@ -1,9 +1,15 @@
 .venv/
 __pycache__/
 /data/
+field-data/
+field-data*/
 .env
 *.db
 *.wav
+*.webm
+*.ogg
+*.m4a
+*.mp3
 !fixtures/synthetic/legacy-poc.db
 !fixtures/synthetic/audio/legacy-turn-1.wav
 .next/
